@@ -12,7 +12,7 @@ Aeolian 的应用代码、测试和打包脚本位于[上游仓库](https://gith
 
 ## 获取对应版本的源码
 
-[0.1.6 发布页](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.6) 和 [0.1.4 发布页](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4) 均提供对应版本的客户端源码、构建与打包脚本。每个发布页也附有该版 AppImage 使用的 Debian 源包、运行时源码及构建说明。重新构建客户端可参照 [README](README.md#从源码构建)。
+[0.1.7 发布页](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.7) 和 [0.1.4 发布页](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4) 均提供对应版本的客户端源码、构建与打包脚本。每个发布页也附有该版 AppImage 使用的 Debian 源包、运行时源码及构建说明。重新构建客户端可参照 [README](README.md#从源码构建)。
 
 ## 分发前检查
 

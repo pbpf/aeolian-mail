@@ -220,7 +220,7 @@ class ServerTests(unittest.TestCase):
                     self.assertEqual(len(fields), 3)
                     self.assertEqual(set(dict(fields)), {b'name', b'version', b'vendor'})
                     self.assertEqual(dict(fields)[b'name'], b'Aeolian')
-                    self.assertEqual(dict(fields)[b'version'], b'0.1.6')
+                    self.assertEqual(dict(fields)[b'version'], b'0.1.7')
                     identified = True
                     if reject_id:
                         sock.sendall(tag + b' BAD unsupported extension\r\n')

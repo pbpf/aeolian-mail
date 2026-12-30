@@ -1252,29 +1252,38 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
 // Independent file printing does not start the account service or the inbox.
 int printLocalMail(QApplication &app, const QStringList &files) {
     app.setQuitOnLastWindowClosed(false);
+    // Native file dialogs can hold Qt quit locks for background file jobs.
+    // This short-lived application exits when the user closes its own flow.
+    app.setQuitLockEnabled(false);
     if (files.size() > 1) {
         QMessageBox::warning(nullptr,"打印本地 EML","请一次选择一个 EML 文件。");
         return 1;
     }
-    const auto path = files.isEmpty() ? selectMailFile(nullptr) : QFileInfo(files.first()).absoluteFilePath();
-    if (path.isEmpty()) return 0;
     Client client;
     QProgressDialog progress("正在读取本地 EML…", "取消", 0, 0);
     progress.setWindowTitle("打印邮件");
     progress.setMinimumDuration(300);
-    progress.setValue(0);
     QObject::connect(&progress, &QProgressDialog::canceled, &app, &QCoreApplication::quit);
-    client.request("printMail", {{"path", path}}, &progress, [&](QJsonObject result){
-        progress.reset();
-        auto message = result["message"].toObject();
-        if (message.isEmpty()) {
-            QMessageBox::warning(nullptr,"无法打印邮件",result["error"].toString("无法读取 EML 文件。"));
-            app.exit(1);
+    // Keep the main event loop running throughout the chooser and preview.
+    QTimer::singleShot(0, &app, [&]{
+        const auto path = files.isEmpty() ? selectMailFile(nullptr) : QFileInfo(files.first()).absoluteFilePath();
+        if (path.isEmpty()) {
+            app.quit();
             return;
         }
-        message["printMode"] = "file";
-        printMailPdf(nullptr, message);
-        app.quit();
+        progress.setValue(0);
+        client.request("printMail", {{"path", path}}, &progress, [&](QJsonObject result){
+            progress.reset();
+            auto message = result["message"].toObject();
+            if (message.isEmpty()) {
+                QMessageBox::warning(nullptr,"无法打印邮件",result["error"].toString("无法读取 EML 文件。"));
+                app.exit(1);
+                return;
+            }
+            message["printMode"] = "file";
+            printMailPdf(nullptr, message);
+            app.quit();
+        });
     });
     return app.exec();
 }
