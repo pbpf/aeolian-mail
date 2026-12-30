@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Callable
 
 import dial
+import replyhtml
 
 TIMEOUT = 25
 MAX_RAW = 32 * 1024 * 1024
@@ -47,7 +48,7 @@ TOO_LARGE = '此邮件超过 32 MiB 下载限制，请在网页版邮箱中查�
 UNREADABLE = '邮件格式异常，无法显示正文，请在网页版邮箱中查看。'
 
 # RFC 2971. Never derive this string from account information or machine data.
-IMAP_ID = '("name" "Aeolian" "version" "0.1.8" "vendor" "Aeolian Project")'
+IMAP_ID = '("name" "Aeolian" "version" "0.1.9" "vendor" "Aeolian Project")'
 
 
 class _MailError(Exception):
@@ -882,7 +883,7 @@ def _prefetch_parts(c, batch, rows):
     return parts
 
 
-def _imap_part(c, uid, part):
+def _imap_part(c, uid, part, *, binary=False):
     is_body = part['body']
     if not is_body and part['size'] > MAX_RAW:
         raise _MailError('附件超过 32 MiB 下载限制。')
@@ -903,7 +904,7 @@ def _imap_part(c, uid, part):
         data = quopri.decodestring(data)
     elif enc not in (b'7bit', b'8bit', b'binary'):
         raise _StructureError()
-    return _text(data, part['charset'], part['type'], clip) if is_body else data
+    return _text(data, part['charset'], part['type'], clip) if is_body and not binary else data
 
 
 def _imap_message(c, uid, rid, row=None, index=None, *, parts=None):
@@ -1105,6 +1106,16 @@ def _pop_original(c, remote_id):
     raise _MailError('原始邮件已不在服务器收件箱中。')
 
 
+def _original_uid(c, remote_id):
+    match = re.fullmatch(r'imap:([1-9][0-9]{0,9}):([1-9][0-9]{0,9})', remote_id)
+    if not match or int(match[2]) >= 2**32:
+        raise _MailError('无法识别原始邮件的 IMAP 编号。')
+    validity, uid = map(int, match.groups())
+    if 'UIDNOTSTICKY' in c.untagged_responses or _validity(c) != validity:
+        raise _MailError('收件箱编号已改变或不稳定，无法确认原始邮件。')
+    return validity, uid
+
+
 def original_message(account: dict, remote_id: str, *, progress=None) -> bytes:
     """Retrieve unparsed MIME. The IMAP session uses EXAMINE throughout."""
     with _incoming(account, progress=progress) as c:
@@ -1112,12 +1123,7 @@ def original_message(account: dict, remote_id: str, *, progress=None) -> bytes:
             progress('正在下载原始邮件…')
         if account['protocol'] == 'pop3':
             return _pop_original(c, remote_id)
-        match = re.fullmatch(r'imap:([1-9][0-9]{0,9}):([1-9][0-9]{0,9})', remote_id)
-        if not match or int(match[2]) >= 2**32:
-            raise _MailError('无法识别原始邮件的 IMAP 编号。')
-        validity, uid = map(int, match.groups())
-        if 'UIDNOTSTICKY' in c.untagged_responses or _validity(c) != validity:
-            raise _MailError('收件箱编号已改变或不稳定，无法确认原始邮件。')
+        validity, uid = _original_uid(c, remote_id)
         # _LiteralLimit bounds the response before imaplib allocates the body.
         row = _fetch(c, [uid], 'UID RFC822.SIZE BODY.PEEK[]').get(uid)
         if not row:
@@ -1130,6 +1136,45 @@ def original_message(account: dict, remote_id: str, *, progress=None) -> bytes:
         if len(raw) > MAX_RAW:
             raise _MailError('邮件超过 32 MiB 下载限制。')
         return raw
+
+
+def reply_format(account, remote_id, *, progress=None):
+    """Request the quoting format only when composing a reply."""
+    with _incoming(account, progress=progress) as c:
+        if progress:
+            progress('正在读取原邮件格式…')
+        source = ''
+        if account['protocol'] == 'pop3':
+            headers = BytesParser(policy=policy.compat32).parsebytes(_pop_original(c, remote_id))
+            for part in _parts(headers):
+                if (part.get_content_type() == 'text/html' and not part.get_filename() and
+                        part.get_content_disposition() != 'attachment'):
+                    data = part.get_payload(decode=True) or b''
+                    if len(data) <= replyhtml.MAX_HTML:
+                        source = _decode(data, part.get_content_charset())
+                    break
+        else:
+            validity, uid = _original_uid(c, remote_id)
+            row = _imap_headers(c, [uid]).get(uid)
+            if not row:
+                raise _MailError('原始邮件已不在服务器收件箱中。')
+            headers = BytesHeaderParser(policy=policy.compat32).parsebytes(row[b'BODY[HEADER]'])
+            if row.get(b'BODYSTRUCTURE'):
+                for part in _structure(row[b'BODYSTRUCTURE']):
+                    if part['body'] and part['type'] == 'text/html':
+                        # Allow MIME encoding overhead without fetching attachments
+                        # or using a truncated quote.
+                        if 0 < part['size'] <= replyhtml.MAX_HTML * 3:
+                            data = _imap_part(c, uid, part, binary=True)
+                            if len(data) <= replyhtml.MAX_HTML:
+                                source = _decode(data, part['charset'])
+                        break
+            if _validity(c) != validity or 'UIDNOTSTICKY' in c.untagged_responses:
+                raise _MailError('下载期间收件箱编号已改变，无法确认原始邮件。')
+    fragment = replyhtml.safe_fragment(source)
+    text = _text(fragment.encode(), 'utf-8', 'text/html', for_print=True) if fragment else ''
+    refs = replyhtml.reference_ids(headers.get('References'), headers.get('In-Reply-To'))
+    return {"html": fragment, "text": text, "references": " ".join(refs)}
 
 
 def attachment(account: dict, remoteId: str, index: int) -> bytes:
@@ -1289,11 +1334,8 @@ def send(account: dict, message: dict, *, progress=None) -> str:
     msg['Subject'] = subject
     msg['Date'] = formatdate(localtime=True)
     msg['Message-ID'] = make_msgid(domain=sender[0].domain)
-    reply = message.get('inReplyTo', '')
-    if reply and re.fullmatch(r'<[^<>\s]+@[^<>\s]+>', reply):
-        msg['In-Reply-To'] = reply
-        msg['References'] = reply
-    msg.set_content(message.get('body', ''), cte='quoted-printable')
+    replyhtml.add_thread_headers(msg, message)
+    replyhtml.set_body(msg, message)
     add_attachments(msg, message)
     recipients = list(dict.fromkeys(x.addr_spec for x in to + cc))
     with _smtp(account, progress=progress) as c:

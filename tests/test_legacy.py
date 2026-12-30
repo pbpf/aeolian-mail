@@ -67,7 +67,7 @@ class LegacyDatabaseTests(unittest.TestCase):
             mid = store.insert(db, "a", "inbox", {"unread":True, "body":"test"})
             db.executescript("DROP INDEX unread_inbox; PRAGMA user_version=1;")
         with closing(store.connect()) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
             self.assertEqual(store.state(db)["unread"], 1)
             self.assertEqual(store.get(db, mid)["body"], "test")
             store.update(db, {"id":mid, "unread":False})

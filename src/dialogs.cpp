@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dialogs.h"
 #include "mailprint.h"
+#include "readertext.h"
 #include <QAbstractScrollArea>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -29,6 +30,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTimer>
@@ -666,7 +668,9 @@ class Composer final : public QDialog {
     QPushButton *send = button("发送", "primary");
     QPushButton *save = button("存草稿");
     QLabel *status = label({}, "note");
+    QLabel *quoteNote = label({}, "note");
     QString draftId, inReplyTo, requestedAccount;
+    QJsonObject replyContext;
     bool busy = false;
     bool dirty = false;
 
@@ -707,6 +711,59 @@ class Composer final : public QDialog {
     {
         dirty = true;
         status->setText("尚未保存");
+    }
+
+    static QString quotedBody(const QString &citation, QString text)
+    {
+        // Match the newline and space normalization of QTextDocument::toPlainText().
+        text.replace("\r\n", "\n").replace('\r', '\n').replace(QChar(0x2028), '\n')
+            .replace(QChar(0x2029), '\n').replace(QChar(0x00a0), ' ');
+        return "\n\n" + QString(citation).replace(QChar(0x00a0), ' ') + "\n> " +
+               text.replace("\n", "\n> ");
+    }
+
+    void loadReplyFormat()
+    {
+        const auto id = replyContext["sourceId"].toString();
+        if (id.isEmpty() || replyContext["checked"].toBool()) return;
+        quoteNote->setText("正在读取原邮件的引用格式，可以继续编辑。");
+        client->request("replyFormat", {{"id", id}}, this, [this](const QJsonObject &result){
+            if (!result["error"].toString().isEmpty()) {
+                quoteNote->setText("原格式暂不可用，将按编辑器中的引用层级发送。");
+                return;
+            }
+            replyContext["checked"] = true;
+            replyContext["references"] = result["references"];
+            const auto format = result["html"].toString();
+            const auto text = result["text"].toString();
+            const auto existing = body->toPlainText();
+            const auto quoted = replyContext["quotedText"].toString();
+            const auto position = existing.size() - quoted.size();
+            const auto oldCursor = body->textCursor();
+            if (format.isEmpty() || text.trimmed().isEmpty() || quoted.isEmpty() ||
+                !existing.endsWith(quoted) || oldCursor.selectionEnd() > position || busy) {
+                quoteNote->setText("引用将按编辑器中的文字和层级发送。");
+                return;
+            }
+            const auto updated = quotedBody(replyContext["citation"].toString(), text);
+            if (updated != quoted) {
+                // Only replace the unedited suffix, leaving the reply, cursor
+                // and selection exactly where the writer left them.
+                const QSignalBlocker quiet(body);
+                const auto anchor = oldCursor.anchor();
+                const auto caret = oldCursor.position();
+                QTextCursor edit(body->document());
+                edit.setPosition(position);
+                edit.movePosition(QTextCursor::End, QTextCursor::KeepAnchor);
+                edit.insertText(updated);
+                edit.setPosition(anchor);
+                edit.setPosition(caret, QTextCursor::KeepAnchor);
+                body->setTextCursor(edit);
+            }
+            replyContext["html"] = format;
+            replyContext["quotedText"] = updated;
+            quoteNote->setText("已保留原邮件的引用格式。编辑引用后将按当前文字发送。");
+        });
     }
 
     void fileRow(const QString &path)
@@ -776,6 +833,7 @@ class Composer final : public QDialog {
         QJsonObject mail{{"accountId",account->currentData().toString()}, {"id",draftId},
                          {"recipients",addresses(to)}, {"cc",addresses(cc)}, {"subject",subject->text()},
                          {"inReplyTo",inReplyTo}, {"body",body->toPlainText()}, {"attachments",attachments}};
+        if (!replyContext.isEmpty()) mail["replyContext"] = replyContext;
         busy = true;
         setEnabled(false);
         status->setText("正在保存草稿…");
@@ -819,6 +877,7 @@ class Composer final : public QDialog {
         if (mode == "draft") {
             draftId = src["id"].toString();
             inReplyTo = src["inReplyTo"].toString();
+            replyContext = src["replyContext"].toObject();
             subject->setText(src["subject"].toString());
             to->setText(src["recipients"].toString());
             cc->setText(src["cc"].toString());
@@ -842,12 +901,24 @@ class Composer final : public QDialog {
             const auto date = QDateTime::fromSecsSinceEpoch(src["timestamp"].toInteger()).toString("yyyy-MM-dd HH:mm");
             const auto author = src["sender"].toString() + " <" + src["senderEmail"].toString() + ">";
             const auto text = src["body"].toString();
-            if (reply)
-                body->setPlainText("\n\n" + date + "，" + author + " 写道：\n> " + QString(text).replace("\n", "\n> "));
-            else
+            if (reply) {
+                const auto citation = "在 " + date + "，" + author + " 写道：";
+                auto parts = separateReply(text);
+                if (!parts.history.isEmpty()) {
+                    if (!parts.reply.isEmpty()) parts.reply += "\n\n";
+                    auto history = parts.history.split('\n');
+                    for (auto &line : history)
+                        if (!line.trimmed().isEmpty() && !line.trimmed().startsWith(u'>')) line.prepend("> ");
+                    parts.reply += history.join('\n');
+                }
+                const auto quoted = quotedBody(citation, parts.reply);
+                replyContext = {{"sourceId",src["id"]}, {"citation",citation}, {"quotedText",quoted}};
+                body->setPlainText(quoted);
+            } else {
                 body->setPlainText("\n\n---------- 转发邮件 ----------\n发件人　" + author +
                                    "\n时间　" + date + "\n主题　" + src["subject"].toString()
                                    + "\n收件人　" + src["recipients"].toString() + "\n\n" + text);
+            }
             body->moveCursor(QTextCursor::Start);
         }
     }
@@ -873,6 +944,8 @@ public:
         body->setPlaceholderText("撰写邮件正文…");
         body->setAccessibleName("邮件正文");
         layout->addWidget(body, 1);
+        quoteNote->setWordWrap(true);
+        layout->addWidget(quoteNote);
         files->setAccessibleName("附件列表");
         files->setSelectionMode(QAbstractItemView::ExtendedSelection);
         files->setMaximumHeight(84);
@@ -894,6 +967,9 @@ public:
         actions->addWidget(status);
         layout->addLayout(actions);
         populate(src, mode);
+        quoteNote->setVisible(!replyContext.isEmpty());
+        quoteNote->setText(replyContext["html"].toString().isEmpty() ? "引用将按编辑器中的文字和层级发送。" :
+                                                  "已保留原邮件的引用格式。编辑引用后将按当前文字发送。");
         for (auto *f : {to, cc, subject}) connect(f, &QLineEdit::textEdited, this, &Composer::changed);
         connect(body, &QPlainTextEdit::textChanged, this, &Composer::changed);
         connect(add, &QPushButton::clicked, this, &Composer::addFiles);
@@ -905,6 +981,7 @@ public:
         new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Enter), this, [this] { persist(true); });
         resize(710, 560);
         QTimer::singleShot(0, this, &Composer::loadAccounts);
+        QTimer::singleShot(0, this, &Composer::loadReplyFormat);
     }
 
     void reject() override

@@ -230,7 +230,7 @@ class ServerTests(unittest.TestCase):
                     self.assertEqual(len(fields), 3)
                     self.assertEqual(set(dict(fields)), {b'name', b'version', b'vendor'})
                     self.assertEqual(dict(fields)[b'name'], b'Aeolian')
-                    self.assertEqual(dict(fields)[b'version'], b'0.1.8')
+                    self.assertEqual(dict(fields)[b'version'], b'0.1.9')
                     identified = True
                     if reject_id:
                         sock.sendall(tag + b' BAD unsupported extension\r\n')
@@ -530,7 +530,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.delivery['Message-ID'], mid)
         self.assertEqual(self.delivery['In-Reply-To'], '<x@example.test>')
         self.assertEqual(self.delivery['Subject'], '书稿')
-        self.assertEqual(self.delivery.get_body().get_content().strip(), '请审阅。')
+        self.assertEqual(self.delivery.get_body(('plain',)).get_content().strip(), '请审阅。')
+        self.assertIn('请审阅。', self.delivery.get_body(('html',)).get_content())
         part = next(self.delivery.iter_attachments())
         self.assertEqual(part.get_filename(), '插图.jpg')
         self.assertEqual(part.get_payload(decode=True), b'abc')

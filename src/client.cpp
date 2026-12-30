@@ -159,7 +159,8 @@ Client::Cancel Client::request(const QString &op, const QJsonObject &args, QObje
                                            "邮件助手没有返回结果，请检查安装文件和本地数据目录。"}});
         } else reply(doc.object());
     });
-    QTimer::singleShot(op=="accountCheck" ? 60000 : 240000, job, [job] {
+    const int timeout = op == "accountCheck" ? 60000 : op == "replyFormat" ? 30000 : 240000;
+    QTimer::singleShot(timeout, job, [job] {
         if (job->state() != QProcess::NotRunning) {
             job->setProperty("timedOut",true);
             job->kill();

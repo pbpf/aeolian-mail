@@ -11,6 +11,7 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QTextEdit>
+#include <QPlainTextEdit>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QProcess>
@@ -320,6 +321,44 @@ static bool testMailExports(MainWindow &window, QListWidget *list, QTextEdit *bo
            QTest::qWaitFor([&]{return previews==2 && local->isEnabled();},4000);
 }
 
+static bool testReplyComposer(Client &client, MainWindow &window) {
+    QJsonObject source;
+    client.request("get", {{"id","quoted-sent"}}, &window, [&](QJsonObject result){
+        source = result["message"].toObject();
+    });
+    if (!QTest::qWaitFor([&]{return !source.isEmpty();}, 3000)) return false;
+    bool saved = false;
+    QTimer::singleShot(0, &window, [&]{
+        auto *editor = qobject_cast<QDialog*>(qApp->activeModalWidget());
+        if (!editor) return;
+        auto *body = editor->findChild<QPlainTextEdit*>();
+        auto *account = editor->findChild<QComboBox*>();
+        if (!body || !account) return editor->reject();
+        body->insertPlainText("已确认");
+        const int caret = body->textCursor().position();
+        const bool preserved = QTest::qWaitFor([&]{
+            return account->count() && body->toPlainText().contains("> > 复核稿");
+        }, 3000);
+        if (preserved && body->textCursor().position() == caret &&
+            body->toPlainText().startsWith("已确认")) {
+            for (auto *button : editor->findChildren<QPushButton*>()) {
+                if (button->text() != "存草稿") continue;
+                button->click();
+                saved = QTest::qWaitFor([&]{
+                    for (auto *status : editor->findChildren<QLabel*>())
+                        if (status->text() == "已保存至草稿箱") return true;
+                    return false;
+                }, 3000);
+                break;
+            }
+        }
+        // Close directly on failures so the save/discard prompt cannot hang a test.
+        editor->done(QDialog::Rejected);
+    });
+    openComposer(&client, &window, source, "reply");
+    return saved;
+}
+
 int main(int argc,char **argv) {
     QTemporaryDir tmp;
     if (!tmp.isValid()) return 1;
@@ -381,5 +420,6 @@ int main(int argc,char **argv) {
     if (!testSyncProgress(client, window)) return 31;
     if (!testMergeFlags(client)) return 37;
     if (!testMailExports(window,list,body,QDir(tmp.path()))) return 38;
+    if (!testReplyComposer(client,window)) return 40;
     return runCancelCheck(QDir(tmp.path()));
 }

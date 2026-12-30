@@ -40,7 +40,7 @@ class FlagStoreTests(unittest.TestCase):
         self.db.executescript("DROP TABLE legacy_flags; DROP TABLE flag_queue; PRAGMA user_version=2;")
         self.db.close()
         self.db = self.enterContext(closing(store.connect()))
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 4)
 
     def test_only_actual_changes_are_queued_and_survive_restart(self):
         self.add("one")

@@ -80,6 +80,13 @@ def connect():
         """)
     if db.execute("PRAGMA user_version").fetchone()[0] == 2:
         _migrate_flags(db)
+    if db.execute("PRAGMA user_version").fetchone()[0] == 3:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("PRAGMA user_version").fetchone()[0] == 3:
+                if not db.execute("SELECT 1 FROM pragma_table_info('messages') WHERE name='replyContext'").fetchone():
+                    db.execute("ALTER TABLE messages ADD COLUMN replyContext TEXT NOT NULL DEFAULT '{}'")
+                db.execute("PRAGMA user_version=4")
     return db
 
 
@@ -179,12 +186,13 @@ def insert(db, aid, folder, m, mid=None):
     meta = dict(text, id=mid, accountId=aid, folder=folder, remoteId=m.get("remoteId"),
                 preview=" ".join(text["body"][:500].split())[:160],
                 timestamp=int(m.get("timestamp") or now()), unread=bool(m.get("unread")),
-                starred=bool(m.get("starred")), attachments=encode(m.get("attachments") or []))
+                starred=bool(m.get("starred")), attachments=encode(m.get("attachments") or []),
+                replyContext=encode(m.get("replyContext") or {}))
     with db:
         cur = db.execute("""INSERT INTO messages(id,accountId,remoteId,folder,sender,senderEmail,recipients,
-            cc,subject,body,preview,timestamp,unread,starred,messageId,inReplyTo,attachments)
+            cc,subject,body,preview,timestamp,unread,starred,messageId,inReplyTo,attachments,replyContext)
             VALUES(:id,:accountId,:remoteId,:folder,:sender,:senderEmail,:recipients,:cc,:subject,:body,
-            :preview,:timestamp,:unread,:starred,:messageId,:inReplyTo,:attachments)
+            :preview,:timestamp,:unread,:starred,:messageId,:inReplyTo,:attachments,:replyContext)
             ON CONFLICT(accountId,remoteId) DO NOTHING""", meta)
     return mid if cur.rowcount else None
 
@@ -205,6 +213,8 @@ def unpack(row):
         raise Problem("邮件已移除。")
     m = dict(row)
     m["attachments"] = json.loads(m["attachments"])
+    if "replyContext" in m:
+        m["replyContext"] = json.loads(m["replyContext"])
     m["starred"] = bool(m["starred"])
     m["unread"] = bool(m["unread"])
     return m

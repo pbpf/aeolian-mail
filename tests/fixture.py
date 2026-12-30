@@ -37,6 +37,12 @@ for i,(author,subject,body) in enumerate(samples):
                 "封面颜色已确认，等书脊的文字核对完就可以送印。"
                 "在 2026-12-27 17:30:00，周宁 写道：我先去和印厂确认档期。",mid))
 store.put_outgoing(db,account,dict(body="周六一起读《沿岸》吧。",subject="读书会邀请函"))
+store.insert(db, "sample", "sent", dict(sender="林夏",senderEmail="lin@example.test",
+    recipients="zhou@example.test",subject="送印复核",messageId="<review@example.test>",
+    inReplyTo="<design@example.test>",body="初稿\n\n原邮件写道：\n> 复核稿 >",
+    replyContext=dict(citation="原邮件写道：", quotedText="\n\n原邮件写道：\n> 复核稿 >",
+                      references="<earlier@example.test>",
+                      html="<table><tr><td><strong>复核稿</strong></td></tr></table>")), "quoted-sent")
 if "--bulk" in sys.argv:
     for i in range(105):
         store.insert(db, "sample", "archive", dict(

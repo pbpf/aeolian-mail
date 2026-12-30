@@ -177,6 +177,22 @@ def dispatch(db, op, args, progress=None):
         return store.merge_legacy(db, args["accountId"])
     elif op == "get":
         return {"message":store.get(db,args["id"])}
+    elif op == "replyFormat":
+        import transport
+        src = store.get(db, args["id"])
+        if src["remoteId"]:
+            return transport.reply_format(credentials(db, src["accountId"]), src["remoteId"], progress=progress)
+        # A local sent reply already has its quoted formatting and ancestors.
+        import replyhtml
+        from email.message import EmailMessage
+        mime = EmailMessage()
+        replyhtml.set_body(mime, src)
+        html = mime.get_body(preferencelist=("html",))
+        source = replyhtml.safe_fragment(html.get_content()) if html else ""
+        ctx = src["replyContext"]
+        refs = replyhtml.reference_ids(ctx.get("references"), src["inReplyTo"])
+        return {"html":source, "references":" ".join(refs),
+                "text":transport._text(source.encode(), "utf-8", "text/html", for_print=True) if source else ""}
     elif op == "update":
         return store.update(db, args)
     elif op == "download":

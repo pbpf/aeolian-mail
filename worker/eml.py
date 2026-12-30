@@ -13,6 +13,7 @@ import stat
 import tempfile
 
 import store
+import replyhtml
 from store import Problem
 
 
@@ -49,14 +50,12 @@ def local_message(message, *, text_only):
             mail[field] = value
     mail["Subject"] = _clean(message["subject"])
     mail["Date"] = formatdate(message["timestamp"], localtime=True)
-    for field, key in (("Message-ID", "messageId"), ("In-Reply-To", "inReplyTo")):
-        value = message[key]
-        if re.fullmatch(r'<[^<>\s\x00-\x1f\x7f]+@[^<>\s\x00-\x1f\x7f]+>', value):
-            mail[field] = value
-    if "In-Reply-To" in mail:
-        mail["References"] = mail["In-Reply-To"]
+    mid = message["messageId"]
+    if re.fullmatch(r'<[^<>\s\x00-\x1f\x7f]+@[^<>\s\x00-\x1f\x7f]+>', mid):
+        mail["Message-ID"] = mid
+    replyhtml.add_thread_headers(mail, message)
     mail["X-Aeolian-Export"] = "text-only" if text_only else "reconstructed"
-    mail.set_content(message["body"], charset="utf-8", cte="quoted-printable")
+    replyhtml.set_body(mail, message, text_only=text_only)
     if not text_only:
         transport.add_attachments(mail, message, reconstruct=True)
     raw = mail.as_bytes()
