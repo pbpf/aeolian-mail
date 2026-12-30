@@ -4,6 +4,7 @@
 #include "client.h"
 #include "dialogs.h"
 #include "mailprint.h"
+#include "readertext.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -32,6 +33,7 @@
 #include <QStandardPaths>
 #include <QStyledItemDelegate>
 #include <QTextBlockFormat>
+#include <QTextBlock>
 #include <QTextEdit>
 #include <QTextDocument>
 #include <QTimer>
@@ -443,6 +445,10 @@ struct MainWindow::Ui {
     int matching = 0, selectionRev = 0;
     bool fetchingIds = false, marking = false;
     QTextEdit *body;
+    QPushButton *historyToggle;
+    ReaderText readerText;
+    QString readerTextId;
+    bool showHistory = true;
     QLabel *brandName, *heading, *listHint, *page, *blankTitle, *blankHint, *errorLabel;
     QLabel *subject, *avatar, *sender, *recipient, *sentAt;
     QPushButton *sync, *add, *status, *prev, *next, *back, *closeError, *setup, *density;
@@ -481,6 +487,7 @@ struct MainWindow::Ui {
     void clearMessage();
     void open(const QString &id, bool external = false);
     void paintMessage(bool resetBody);
+    void paintReaderText();
     void update(QJsonObject args);
     void saveFile(int index);
     void requestOutput(const QString &op, const QJsonObject &args, Client::Result done);
@@ -849,14 +856,23 @@ void MainWindow::Ui::buildReader()
     actions->setSpacing(10);
     reply = button("回复", "回复邮件  Ctrl+R", "outline");
     forward = button("转发", "转发邮件", "outline");
+    historyToggle = button("收起历史引用", "切换历史引用的显示", "historyToggle");
+    historyToggle->hide();
     actions->addWidget(reply);
     actions->addWidget(forward);
     actions->addStretch(1);
+    actions->addWidget(historyToggle);
     content->addLayout(actions);
     layout->addWidget(details, 1);
 
     click(add, [this]{ openSettings(client, w, true); });
     click(back, [this]{ reading = false; adapt(); list->setFocus(); });
+    click(historyToggle, [this]{
+        showHistory = !showHistory;
+        const auto scroll = body->verticalScrollBar()->value();
+        paintReaderText();
+        body->verticalScrollBar()->setValue(scroll);
+    });
     click(archive, [this]{ update({{"folder", message["folder"] == "archive" ? "inbox" : "archive"}}); });
     click(trash, [this]{ update({{"folder", message["folder"] == "trash" ? "restore" : "trash"}}); });
     click(printPdf, [this]{
@@ -944,6 +960,7 @@ void MainWindow::Ui::theme()
         QPushButton#primary:hover { background:#194ed1; }
         QPushButton#unreadOnly { font-size:12px; padding:0 7px; }
         QPushButton#unreadOnly:checked { background:%11; color:%7; font-weight:700; }
+        QPushButton#historyToggle { color:%7; font-size:13px; padding:6px 8px; }
         QPushButton#markRead { font-size:13px; color:%7; padding:0 7px; }
         QPushButton#markRead:disabled { color:%5; }
         QPushButton:focus { border-color:%7; }
@@ -968,6 +985,11 @@ void MainWindow::Ui::theme()
     file->setIcon(glyph("download", c.ink));
     closeError->setIcon(glyph("x", c.muted));
     root->findChild<QLabel*>("picture")->setPixmap(glyph("inbox", c.brand).pixmap(48,48));
+    if (!message.isEmpty()) {
+        const auto scroll = body->verticalScrollBar()->value();
+        paintReaderText();
+        body->verticalScrollBar()->setValue(scroll);
+    }
     adapt();
 }
 
@@ -1467,13 +1489,13 @@ void MainWindow::Ui::paintMessage(bool resetBody)
         b->setAccessibleName(b->toolTip());
 
     if (resetBody) {
-        // Never let mail content select the rendering mode or trigger a resource fetch.
-        body->setPlainText(m["body"].toString());
-        QTextCursor cursor(body->document());
-        cursor.select(QTextCursor::Document);
-        QTextBlockFormat format;
-        format.setLineHeight(125, QTextBlockFormat::ProportionalHeight);
-        cursor.mergeBlockFormat(format);
+        if (readerTextId != m["id"].toString()) {
+            readerTextId = m["id"].toString();
+            showHistory = true;
+        }
+        auto rawBody = m["body"].toString();
+        readerText = draft ? ReaderText{std::move(rawBody), {}} : separateReply(std::move(rawBody));
+        paintReaderText();
         body->verticalScrollBar()->setValue(0);
         auto first = senderOf(m);
         avatar->setText(first.left(first.front().isHighSurrogate() ? 2 : 1));
@@ -1501,6 +1523,61 @@ void MainWindow::Ui::paintMessage(bool resetBody)
             file->setText(file->fontMetrics().elidedText(text, Qt::ElideMiddle, file->width()-60).replace("&", "&&"));
         }
     });
+}
+
+void MainWindow::Ui::paintReaderText()
+{
+    const bool hasHistory = !readerText.history.isEmpty();
+    const bool foldable = hasHistory && !readerText.reply.trimmed().isEmpty();
+    const bool visible = hasHistory && (showHistory || !foldable);
+    historyToggle->setVisible(foldable);
+    historyToggle->setText(showHistory ? "收起历史引用" : "展开历史引用");
+    historyToggle->setAccessibleName(historyToggle->text());
+
+    // Use plain text and explicit formatting. Mail content cannot choose its
+    // rendering mode or cause a resource fetch.
+    const QString heading = "历史引用";
+    QString display = readerText.reply;
+    qsizetype historyPosition = -1;
+    if (visible) {
+        if (!display.isEmpty()) display += "\n";
+        historyPosition = display.size();
+        display += heading + "\n" + readerText.history;
+    }
+    body->setPlainText(display);
+    auto *document = body->document();
+    QTextCursor cursor(document);
+    cursor.beginEditBlock();
+    bool previousQuote = false;
+    for (auto block = document->begin(); block.isValid(); block = block.next()) {
+        cursor.setPosition(block.position());
+        const bool inHistory = historyPosition >= 0 && block.position() >= historyPosition;
+        const bool header = block.position() == historyPosition;
+        const bool quote = inHistory || QStringView(block.text()).trimmed().startsWith(u'>');
+        QTextBlockFormat format;
+        format.setLineHeight(125, QTextBlockFormat::ProportionalHeight);
+        if (quote) {
+            format.setLeftMargin(header ? 8 : 14);
+            format.setRightMargin(8);
+        }
+        if (header) {
+            format.setBackground(colors.soft);
+            format.setTopMargin(14);
+            format.setBottomMargin(7);
+        } else if (quote != previousQuote) {
+            format.setTopMargin(5);
+        }
+        cursor.setBlockFormat(format);
+        if (quote && block.length() > 1) {
+            QTextCharFormat style;
+            style.setForeground(header ? colors.ink : colors.muted);
+            if (header) style.setFontWeight(QFont::DemiBold);
+            cursor.setPosition(block.position() + block.length() - 1, QTextCursor::KeepAnchor);
+            cursor.mergeCharFormat(style);
+        }
+        previousQuote = quote;
+    }
+    cursor.endEditBlock();
 }
 
 void MainWindow::Ui::update(QJsonObject args)

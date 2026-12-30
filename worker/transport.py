@@ -47,7 +47,7 @@ TOO_LARGE = '此邮件超过 32 MiB 下载限制，请在网页版邮箱中查�
 UNREADABLE = '邮件格式异常，无法显示正文，请在网页版邮箱中查看。'
 
 # RFC 2971. Never derive this string from account information or machine data.
-IMAP_ID = '("name" "Aeolian" "version" "0.1.7" "vendor" "Aeolian Project")'
+IMAP_ID = '("name" "Aeolian" "version" "0.1.8" "vendor" "Aeolian Project")'
 
 
 class _MailError(Exception):
@@ -450,45 +450,44 @@ def _name(filename, index: int) -> str:
 class _TextHTML(HTMLParser):
     """Extract text without executing markup or loading external resources."""
     skip = {'style', 'script', 'head', 'svg', 'iframe', 'object', 'noscript', 'template'}
-    blocks = {'div', 'p', 'br', 'tr', 'li', 'hr', 'h1', 'h2', 'h3', 'h4', 'blockquote'}
+    blocks = {'div', 'p', 'table', 'tr', 'li', 'hr', 'h1', 'h2', 'h3', 'h4', 'blockquote'}
 
-    def __init__(self, *, for_print=False):
+    def __init__(self):
         super().__init__()
         self.hidden = []
         self.parts = []
         self.link = ''
-        self.for_print = for_print
         self.preformatted = False
         self.block_break = False
         self.explicit_breaks = 0
+        self.quote_depth = 0
 
     def _block_boundary(self):
-        if self.for_print:
-            self.block_break = True
-        else:
-            self.parts.append('\n')
+        self.block_break = True
 
     def _append_text(self, text):
-        if self.for_print:
-            breaks = max(self.explicit_breaks, int(self.block_break))
-            if not self.preformatted:
-                text = re.sub(r'[ \t\r\n\f]+', ' ', text)
-                if breaks or not self.parts or self.parts[-1].endswith(' '):
-                    text = text.lstrip(' ')
-            if not text:
-                return
-            if breaks and self.parts:
-                self.parts.append('\n' * breaks)
-            self.block_break = False
-            self.explicit_breaks = 0
+        breaks = max(self.explicit_breaks, int(self.block_break))
+        if not self.preformatted:
+            text = re.sub(r'[ \t\r\n\f]+', ' ', text)
+            if breaks or not self.parts or self.parts[-1].endswith(' '):
+                text = text.lstrip(' ')
+        if not text:
+            return
+        if breaks and self.parts:
+            self.parts.append('\n' * breaks)
+        if self.quote_depth and (breaks or not self.parts):
+            # Bound the indentation of deeply nested HTML replies.
+            self.parts.append('>' * min(self.quote_depth, 3) + ' ')
+        self.block_break = False
+        self.explicit_breaks = 0
         self.parts.append(text)
 
     def handle_starttag(self, tag, attrs):
         if tag in self.skip:
             self.hidden.append(tag)
-        elif not self.hidden and self.for_print and tag == 'br':
+        elif not self.hidden and tag == 'br':
             self.explicit_breaks += 1
-        elif not self.hidden and self.for_print and tag == 'pre':
+        elif not self.hidden and tag == 'pre':
             self.preformatted = True
             self._block_boundary()
         elif not self.hidden and tag == 'a':
@@ -496,7 +495,9 @@ class _TextHTML(HTMLParser):
             self.link = url if re.fullmatch(r'https?://[^\s]{1,2048}', url, re.I) else ''
         elif not self.hidden and tag in self.blocks:
             self._block_boundary()
-            if self.for_print and tag == 'li':
+            if tag == 'blockquote':
+                self.quote_depth += 1
+            if tag == 'li':
                 self._append_text('• ')
 
     def handle_endtag(self, tag):
@@ -507,16 +508,15 @@ class _TextHTML(HTMLParser):
             if not self.parts or self.parts[-1].strip() != self.link:
                 self._append_text(' (' + self.link + ')')
             self.link = ''
-        elif tag == 'br' and self.for_print:
-            # HTMLParser calls the end handler for <br/> as well.
-            pass
         elif tag in self.blocks:
+            if tag == 'blockquote':
+                self.quote_depth = max(0, self.quote_depth - 1)
             self._block_boundary()
-        elif self.for_print and tag == 'pre':
+        elif tag == 'pre':
             self.preformatted = False
             self._block_boundary()
         elif tag in ('td', 'th'):
-            self.parts.append('\t' if self.for_print else ' ')
+            self.parts.append('\t')
 
     def handle_data(self, data):
         if not self.hidden:
@@ -526,20 +526,16 @@ class _TextHTML(HTMLParser):
 def _text(data: bytes, charset, kind: str, clipped=False, *, for_print=False) -> str:
     text = _decode(data if for_print else data[:MAX_TEXT_WIRE], charset)
     if kind == 'text/html':
-        html = _TextHTML(for_print=for_print)
+        html = _TextHTML()
         try:
             html.feed(text)
             html.close()
         except (ValueError, AssertionError):
             if for_print:
                 raise _MailError('无法完整解析邮件的 HTML 正文。') from None
-        text = ''.join(html.parts)
-        if for_print:
-            # Strip trailing formatting whitespace while retaining blank lines
-            # from consecutive <br> tags and indentation inside <pre>.
-            text = '\n'.join(line.rstrip() for line in text.splitlines())
-        else:
-            text = '\n'.join(line.strip() for line in text.splitlines() if line.strip())
+        # Retain explicit blank lines and preformatted indentation in the
+        # cached reader text as well as in the independent print flow.
+        text = '\n'.join(line.rstrip() for line in ''.join(html.parts).splitlines())
     text = text.replace('\x00', '').replace('\r\n', '\n')
     if for_print:
         text = text.strip('\n')

@@ -3,6 +3,7 @@
 #include "client.h"
 #include "dialogs.h"
 #include "mainwindow.h"
+#include "readertext.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QLabel>
@@ -236,6 +237,28 @@ static int testUnread(MainWindow &window, QListWidget *list, QTextEdit *body,
     return 0;
 }
 
+static bool testHistory(MainWindow &window, QTextEdit *body) {
+    auto *toggle = window.findChild<QPushButton*>("historyToggle");
+    if (!toggle || !toggle->isVisible()) return false;
+    const auto expanded = body->toPlainText();
+    if (!expanded.contains("周宁\n历史引用\n发件人：lin@example.test") ||
+        !expanded.contains("\n收件人：zhou@example.test") ||
+        !expanded.contains("\n主题：《沿岸》送印安排") ||
+        !expanded.contains("写道：\n我先去和印厂确认档期。")) return false;
+    toggle->click();
+    if (body->toPlainText().contains("印厂确认档期") || !body->toPlainText().contains("书脊")) return false;
+    toggle->click();
+    if (body->toPlainText() != expanded) return false;
+
+    const auto inlineReply = separateReply("> 第一条问题\n这里是我的回答。\n\n> 第二条问题");
+    const auto normal = separateReply("配置说明中的发件人：产品团队，请联系项目助理。");
+    const auto outlook = separateReply("Thanks.\nFrom: Sam\nSent: Yesterday\nTo: Lee\nSubject: Agenda\nSee below.");
+    const auto gmail = separateReply("Thanks.\nOn Mon, Dec 28, 2026, Joe <joe@example.test> wrote:\n> Draft note");
+    return inlineReply.reply.contains("这里是我的回答。") && inlineReply.history == "> 第二条问题" &&
+           normal.history.isEmpty() && outlook.reply == "Thanks." && outlook.history.contains("\nSent: Yesterday") &&
+           gmail.reply == "Thanks." && gmail.history.contains("> Draft note");
+}
+
 static bool testMailExports(MainWindow &window, QListWidget *list, QTextEdit *body, const QDir &dir) {
     // Use the offline draft even for cancellation so a regression cannot initiate a download.
     auto *print = window.findChild<QPushButton*>("printPdf");
@@ -327,6 +350,7 @@ int main(int argc,char **argv) {
     if (!QTest::qWaitFor([&]{return body->toPlainText().contains("书脊");},3000)) return 5;
     list->setFocus();
     if (!QTest::qWaitFor([&]{return body->isVisible() && subject->text().contains("沿岸");},3000)) return 5;
+    if (!testHistory(window, body)) return 39;
     if (app.arguments().size()>2 && !window.grab().save(app.arguments().at(2))) return 6;
     search->setText("灯塔");
     if (!QTest::qWaitFor([&]{return list->count()==1;},3000)) return 7;

@@ -30,7 +30,12 @@ for i,(author,subject,body) in enumerate(samples):
     if i==0:
         with db:
             db.execute("UPDATE messages SET body=? WHERE id=?",(
-                "林夏，你好！\n\n"+body+"\n\n麻烦你今天下午三点前确认一下书脊上的文字。没问题的话，我就把这一版发给印厂。\n\n周宁",mid))
+                "林夏，你好！\n\n"+body+"\n\n麻烦你今天下午三点前确认一下书脊上的文字。"
+                "没问题的话，我就把这一版发给印厂。\n\n周宁 "
+                "发件人：lin@example.test;2026/12/28 15:00收件人：zhou@example.test;"
+                "抄送人：bookshop@example.test;主题：《沿岸》送印安排\n"
+                "封面颜色已确认，等书脊的文字核对完就可以送印。"
+                "在 2026-12-27 17:30:00，周宁 写道：我先去和印厂确认档期。",mid))
 store.put_outgoing(db,account,dict(body="周六一起读《沿岸》吧。",subject="读书会邀请函"))
 if "--bulk" in sys.argv:
     for i in range(105):

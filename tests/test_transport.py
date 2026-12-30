@@ -128,6 +128,16 @@ class ContentTests(unittest.TestCase):
                '<div>你好 &amp; 谢谢<img src="https://example.test/"></div>'.encode('gbk'))
         self.assertEqual(t._mime(raw, '1')['body'], '你好 & 谢谢')
 
+    def test_html_reply_preserves_lines_and_quote_level_in_cache(self):
+        msg = EmailMessage(policy=policy.SMTP)
+        msg.set_content('<div>已确认。<br/><br>谢谢！</div>\n'
+                        '<blockquote><div>前一封邮件</div><blockquote>较早的回复</blockquote>'
+                        '<div>前一封邮件结尾</div></blockquote><div>本次补充：</div>'
+                        '<script>hidden()</script><img src="https://example.test/pixel">',
+                        subtype='html', cte='quoted-printable')
+        self.assertEqual(t._mime(msg.as_bytes(), 'pop3:test')['body'],
+                         '已确认。\n\n谢谢！\n> 前一封邮件\n>> 较早的回复\n> 前一封邮件结尾\n本次补充：')
+
     def test_validation_and_redaction(self):
         with self.assertRaises(t._MailError):
             t.send(ACCOUNT, {'recipients': 'a@example.test\nBcc: b@example.test'})
@@ -220,7 +230,7 @@ class ServerTests(unittest.TestCase):
                     self.assertEqual(len(fields), 3)
                     self.assertEqual(set(dict(fields)), {b'name', b'version', b'vendor'})
                     self.assertEqual(dict(fields)[b'name'], b'Aeolian')
-                    self.assertEqual(dict(fields)[b'version'], b'0.1.7')
+                    self.assertEqual(dict(fields)[b'version'], b'0.1.8')
                     identified = True
                     if reject_id:
                         sock.sendall(tag + b' BAD unsupported extension\r\n')

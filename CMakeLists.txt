@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Aeolian contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.21)
-project(Aeolian VERSION 0.1.7 LANGUAGES CXX)
+project(Aeolian VERSION 0.1.8 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -9,7 +9,8 @@ include(GNUInstallDirs)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets DBus)
 find_program(RSVG_CONVERT rsvg-convert REQUIRED)
 add_library(aeolian_ui OBJECT src/client.cpp src/client.h src/mainwindow.cpp
-    src/mainwindow.h src/dialogs.cpp src/dialogs.h src/mailprint.cpp src/mailprint.h)
+    src/mainwindow.h src/dialogs.cpp src/dialogs.h src/mailprint.cpp src/mailprint.h
+    src/readertext.cpp src/readertext.h)
 target_link_libraries(aeolian_ui PUBLIC Qt6::Widgets Qt6::DBus)
 target_include_directories(aeolian_ui PUBLIC src)
 target_compile_options(aeolian_ui PRIVATE -Wall -Wextra -Wpedantic)

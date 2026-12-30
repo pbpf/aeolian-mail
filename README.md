@@ -91,6 +91,7 @@ EML 和 PDF 可能含个人信息。分享前请核对收发件人、引用内�
 
 ## 日常操作
 
+- 从 0.1.8 起，阅读窗会分隔本次回复和可识别的历史引用。连续引用可用「收起历史引用」折叠，夹在引用之间的回复仍会显示。已缓存邮件在打开时自动应用排版。
 - 左侧导航切换文件夹，顶部下拉框切换邮箱或合并查看，搜索只查询当前文件夹内已缓存的邮件。列表右上角可切换紧凑模式。窗口变窄后，使用返回按钮在列表与正文之间切换。
 - 点击 × 默认释放主窗口，后台继续同步。最小化按钮保留任务栏入口。桌面未提供可用托盘时，点击 × 回退为最小化。可在设置中将关闭行为改成「退出并停止收信」。
 - 单击托盘图标打开收件箱，右键可写信、同步、暂停提醒一小时、进入设置或退出。暂停期间仍收信。未读徽标取所有账户的本地收件箱总数，感叹号表示同步异常。
@@ -155,7 +156,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ./build/aeolian
-./packaging/build-deb.sh build aeolian_0.1.7_amd64.deb
+./packaging/build-deb.sh build aeolian_0.1.8_amd64.deb
 ```
 
 测试使用临时数据库、离线邮件样本、隔离套接字、临时证书、独立 D-Bus 会话和临时密钥环。系统无 GNOME Keyring 时会跳过可选的密钥环集成测试。请使用 CTest 运行，避免在日常桌面的会话总线上直接执行桌面测试。
@@ -165,8 +166,8 @@ ctest --test-dir build --output-on-failure
 在 Debian 13 amd64 的上述构建环境中另装 `patchelf`、`squashfs-tools`。从 [AppImage 官方 type2-runtime 发行页](https://github.com/AppImage/type2-runtime/releases/tag/continuous) 取得 `runtime-x86_64`。脚本离线打包并校验运行时 SHA-256，本版使用提交 `fedfad51acc2860b2916a1eef32ba4a500ff31ef` 的产物。若滚动发行已更新，请先核实新版来源和摘要再更新脚本中的校验值。
 
 ```sh
-./packaging/build-appimage.py build /path/to/runtime-x86_64 Aeolian-0.1.7-x86_64.AppImage
-./tests/check-appimage.sh ./Aeolian-0.1.7-x86_64.AppImage
+./packaging/build-appimage.py build /path/to/runtime-x86_64 Aeolian-0.1.8-x86_64.AppImage
+./tests/check-appimage.sh ./Aeolian-0.1.8-x86_64.AppImage
 ```
 
 集成测试在临时用户目录、独立会话总线中验证菜单安装、启动、后台进程与卸载。分发二进制包前请核对[第三方组件与源码说明](THIRD_PARTY.md)。
