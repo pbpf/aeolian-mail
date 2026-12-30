@@ -133,7 +133,9 @@ def send_progress(text):
 
 
 def dispatch(db, op, args, progress=None):
-    if op == "state":
+    if op == "ensureService":
+        startup.ensure_service()
+    elif op == "state":
         result = store.state(db)
         result["settings"]["autostart"] = startup.enabled()
         return result
@@ -245,7 +247,8 @@ if __name__ == "__main__":
         try:
             payload = json.load(sys.stdin.buffer)
             op, args = payload["op"], payload.get("args", {})
-            db = None if op == "printMail" and "path" in args else store.connect()
+            no_database = op == "ensureService" or (op == "printMail" and "path" in args)
+            db = None if no_database else store.connect()
             result = dispatch(db, op, args, send_progress)
         except Exception as exc:
             result = {"error":friendly(exc)}

@@ -38,4 +38,6 @@ private:
     QQueue<std::function<void()>> writes_;
     bool shuttingDown_ = false;
     bool closeToTray_ = true;
+    bool checkingService_ = false;
+    bool checkedStartup_ = false;
 };

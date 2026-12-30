@@ -55,7 +55,11 @@ void Ipc::setup(QProcess *proc, bool watch) {
     if (watch) args << "watch";
     proc->setArguments(args);
     auto env = QProcessEnvironment::systemEnvironment();
-    env.insert("AEOLIAN_EXE", launcher());
+    const auto exe = launcher();
+    env.insert("AEOLIAN_EXE", exe);
+    if (!appDir().isEmpty() && exe != QCoreApplication::applicationFilePath())
+        env.insert("AEOLIAN_APPIMAGE", exe);
+    else env.remove("AEOLIAN_APPIMAGE");
     proc->setProcessEnvironment(env);
 }
 
@@ -183,17 +187,27 @@ QIcon Client::appIcon() const { return QApplication::windowIcon(); }
 bool Client::serviceRunning() const { return Ipc::registered(Ipc::service); }
 
 void Client::ensureService() {
-    if (serviceRunning() || !QDBusConnection::sessionBus().isConnected()) return;
+    if (checkingService_ || !QDBusConnection::sessionBus().isConnected() ||
+        (checkedStartup_ && serviceRunning())) return;
     const auto link = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
                     + "/systemd/user/graphical-session.target.wants/aeolian.service";
     auto start = [] {
-        if (!Ipc::registered(Ipc::service))
+        if (!qApp->property("closingAll").toBool() && !Ipc::registered(Ipc::service))
             QProcess::startDetached(Ipc::launcher(), {"--service"});
     };
     if (QFileInfo::exists(link)) {
-        QProcess::startDetached("/usr/bin/systemctl",{"--user","start","aeolian.service"});
-        QTimer::singleShot(2200, this, start);
-    } else start();
+        checkingService_ = true;
+        // The enabled service may still run from a different installation.
+        // Reconcile the managed unit even when the tray already owns its name.
+        request("ensureService", {}, this, [this, start](QJsonObject result){
+            checkingService_ = false;
+            checkedStartup_ = !result.contains("error");
+            start();
+        });
+    } else {
+        checkedStartup_ = true;
+        start();
+    }
 }
 void Client::sync(const QString &aid) {
     if (serviceRunning()) Ipc::send("Sync", {aid});
@@ -225,6 +239,7 @@ bool Client::hideToTray() {
         return false;
     }
     if (!serviceRunning()) ensureService();
+    if (checkingService_) return false;
     QDBusReply<bool> canHide = QDBusConnection::sessionBus().call(Ipc::method("CanHide"), QDBus::Block, 1200);
     return canHide.isValid() && canHide.value();
 }

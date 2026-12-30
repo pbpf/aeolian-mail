@@ -129,6 +129,87 @@ exec /usr/bin/python3 "$@"
             assert not worker.exists() and not launches.exists()
 
 
+def check_managed_autostart_switch(temp, binary, notify):
+    old = temp/"old-install"
+    old.mkdir()
+    shutil.copy2(binary, old/"aeolian")
+    (old/"worker").symlink_to(temp/"worker")
+    unit = temp/"XDG_CONFIG_HOME/systemd/user/aeolian.service"
+    link = unit.parent/"graphical-session.target.wants/aeolian.service"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(unit)
+    unit.write_text('# Managed by Aeolian\n[Service]\nEnvironment=APPIMAGE_EXTRACT_AND_RUN=1\n'
+                    f'ExecStart="{old}/aeolian" --service\nRestartSec=8\n')
+    # Stand-in for the user service manager on this private test bus.
+    bin_dir = temp/"fake-bin"
+    bin_dir.mkdir()
+    ctl = bin_dir/"systemctl"
+    ctl.write_text('''#!/usr/bin/python3
+import dbus
+from pathlib import Path
+import shlex, subprocess, sys, time
+root = Path(__file__).resolve().parents[1]
+with (root/"systemctl.log").open("a") as log:
+    log.write(" ".join(sys.argv[1:])+"\\n")
+if sys.argv[1:] == ["--user", "daemon-reload"]:
+    sys.exit(0)
+bus = dbus.SessionBus()
+name = "org.aeolian.Mail"
+if sys.argv[1:] == ["--user", "start", "aeolian.service"] and bus.name_has_owner(name):
+    sys.exit(0)
+assert sys.argv[1:] == ["--user", "restart", "aeolian.service"]
+bus.get_object(name,"/Mail").Stop(dbus_interface=name,timeout=2)
+for _ in range(80):
+    if not bus.name_has_owner(name): break
+    time.sleep(.03)
+else: sys.exit(1)
+unit = root/"XDG_CONFIG_HOME/systemd/user/aeolian.service"
+cmd = next(line[10:] for line in unit.read_text().splitlines() if line.startswith("ExecStart="))
+subprocess.Popen(shlex.split(cmd), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+for _ in range(80):
+    if bus.name_has_owner(name): sys.exit(0)
+    time.sleep(.03)
+sys.exit(1)
+''')
+    ctl.chmod(0o700)
+    def owner_path(name):
+        try:
+            daemon = bus.get_object("org.freedesktop.DBus","/org/freedesktop/DBus")
+            pid = daemon.GetConnectionUnixProcessID(name, dbus_interface="org.freedesktop.DBus")
+        except dbus.DBusException:
+            return None
+        return (Path("/proc")/str(pid)/"exe").resolve()
+
+    stale = subprocess.Popen([old/"aeolian", "--service"])
+    window = None
+    try:
+        wait(lambda:owner_path(SERVICE) == old/"aeolian")
+        window = subprocess.Popen([binary], env=dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}"))
+        wait(lambda:owner_path(UI) == Path(binary) and owner_path(SERVICE) == Path(binary))
+        assert stale.wait(3) == 0
+        assert link.resolve(strict=True) == unit
+        assert 'APPIMAGE_EXTRACT_AND_RUN' not in unit.read_text()
+        assert (temp/"systemctl.log").read_text().splitlines() == [
+            "--user daemon-reload", "--user restart aeolian.service"]
+        window.terminate()
+        window.wait(3)
+        wait(lambda:not bus.name_has_owner(UI))
+        count = len(notify.messages)
+        dbus.Interface(bus.get_object(SERVICE,"/Mail"),SERVICE).TestNotification()
+        wait(lambda:len(notify.messages)>count)
+        notify.ActionInvoked(len(notify.messages),"default")
+        wait(lambda:owner_path(UI) == Path(binary))
+        wait(lambda:(temp/"systemctl.log").read_text().endswith("--user start aeolian.service\n"))
+    finally:
+        subprocess.run([binary,"--quit"],check=True,timeout=5)
+        for p in (window, stale):
+            if p and p.poll() is None:
+                p.terminate()
+                p.wait(3)
+        wait(lambda:not bus.name_has_owner(UI) and not bus.name_has_owner(SERVICE))
+        link.unlink()
+
+
 def run(temp):
     for key in ("HOME","XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_CACHE_HOME","XDG_RUNTIME_DIR"):
         folder=temp/key
@@ -196,6 +277,7 @@ def receive(account, known, emit, limit, **kwargs):
         wait(lambda:not bus.name_has_owner(SERVICE) and not bus.name_has_owner(UI))
         check_flag_wakeups(temp, binary, notify, db, store)
         check_appimage(temp)
+        check_managed_autostart_switch(temp, binary, notify)
         print("Private desktop session: notification routing, mark-read, single instance and quit OK")
     finally:
         for p in (window,svc):

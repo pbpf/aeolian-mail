@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 import os
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -159,3 +160,27 @@ class Cache(unittest.TestCase):
                 startup.configure(True)
                 self.assertIn("Environment=APPIMAGE_EXTRACT_AND_RUN=1", link.read_text())
                 startup.configure(False)
+
+    def test_ensure_service_keeps_custom_unit_and_recovers_reload_failure(self):
+        current = self.path/"aeolian"
+        current.touch()
+        unit = startup.unit_dir()/"aeolian.service"
+        link = unit.parent/"graphical-session.target.wants/aeolian.service"
+        link.parent.mkdir(parents=True)
+        link.symlink_to(unit)
+        custom = 'ExecStart="/custom/aeolian" --service\n'
+        unit.write_text(custom)
+        with patch.dict(os.environ, AEOLIAN_EXE=str(current)), \
+             patch.object(startup.subprocess, "run") as ctl:
+            startup.ensure_service()
+            self.assertEqual(unit.read_text(), custom)
+            self.assertEqual(ctl.call_args.args[0], ["systemctl","--user","start","aeolian.service"])
+            managed = '# Managed by Aeolian\n[Service]\n' + custom
+            unit.write_text(managed)
+            ctl.reset_mock(side_effect=True)
+            ctl.side_effect = subprocess.CalledProcessError(1, ["systemctl", "--user", "daemon-reload"])
+            with self.assertRaises(store.Problem):
+                startup.ensure_service()
+            self.assertEqual(ctl.call_count, 1)
+            self.assertEqual(unit.read_text(), managed)
+            self.assertTrue(startup.enabled())
