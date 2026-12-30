@@ -79,11 +79,15 @@ static bool testMergeFlags(Client &client) {
         if (!dialog) return;
         auto *tabs = dialog->findChild<QTabWidget*>();
         auto *list = dialog->findChild<QListWidget*>();
+        auto *version = dialog->findChild<QLabel*>("settingsVersion");
+        if (!version || !version->isVisible() || version->text() != "版本 12.34.56")
+            return dialog->reject();
         QPushButton *merge=nullptr;
         for (auto *b : dialog->findChildren<QPushButton*>())
             if (b->text()=="合并旧标记") merge=b;
         if (tabs && list && merge && QTest::qWaitFor([&]{return list->count()==2;},3000)) {
             tabs->setCurrentIndex(1);
+            if (!version->isVisible()) return dialog->reject();
             if (merge->isVisible()) return dialog->reject();  // POP3
             list->setCurrentRow(1);
             if (!merge->isVisible()) return dialog->reject();
@@ -369,6 +373,7 @@ int main(int argc,char **argv) {
     qputenv("DBUS_SESSION_BUS_ADDRESS","unix:path="+tmp.path().toUtf8()+"/absent");
     QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);
+    app.setApplicationVersion("12.34.56");
     if (app.arguments().value(1)=="--cancel-check" &&
             QFile::exists(app.applicationDirPath()+"/.aeolian-test"))
         return testCancelCheck();

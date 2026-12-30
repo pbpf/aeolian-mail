@@ -636,8 +636,12 @@ public:
         accountButtons->addWidget(remove);
         accountPage->addLayout(accountButtons);
         auto *actions = new QHBoxLayout;
-        actions->addWidget(test);
+        auto *version = label(QString("版本 %1").arg(QCoreApplication::applicationVersion()), "note");
+        version->setObjectName("settingsVersion");
+        version->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        actions->addWidget(version);
         actions->addStretch();
+        actions->addWidget(test);
         actions->addWidget(done);
         layout->addLayout(actions);
         connect(tabs, &QTabWidget::currentChanged, this, [this](int i) { test->setVisible(i == 0); });
