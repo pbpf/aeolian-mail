@@ -15,6 +15,10 @@ struct MailPrintOptions {
     bool landscape = false;
     int points = 11;
     bool attachments = true;
+    qreal lineSpacing = 1.25; // Multiple of the body font's natural line height.
+    int paragraphSpacing = 3; // Extra points between explicit paragraphs.
+    int marginMm = 17;
+    bool compactBlankLines = false;
 };
 
 // Preview and PDF share the same pagination and text layout.

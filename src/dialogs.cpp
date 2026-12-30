@@ -3,6 +3,7 @@
 #include "dialogs.h"
 #include "mailprint.h"
 #include <QAbstractScrollArea>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QScreen>
 #include <QProgressDialog>
@@ -13,6 +14,7 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -49,17 +51,20 @@ void styleDialog(QDialog *dialog, const QString &title)
         QPushButton {color:%2; background:%1; border:1px solid %4;
                      border-radius:6px; padding:7px 14px; min-height:18px;}
         QPushButton:hover {background:%5;}
+        QPushButton[role=preset] {padding:6px 8px;}
+        QPushButton[role=preset]:checked {background:%5; color:%6; border-color:%6; font-weight:600;}
+        QPushButton[role=step] {padding:5px 0; font-size:16px;}
         QPushButton[role=primary] {background:#265fe2; border-color:#265fe2; color:white;}
         QPushButton[role=primary]:hover {background:#194ed1; border-color:#194ed1;}
         QPushButton:disabled, QPushButton[role=primary]:disabled {background:%5; border-color:%4; color:%3;}
-        QLineEdit, QComboBox, QSpinBox, QListWidget, QPlainTextEdit {
+        QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QListWidget, QPlainTextEdit {
             background:%1; color:%2; border:1px solid %4; border-radius:6px;
             padding:6px 8px; selection-background-color:#265fe2; selection-color:white;}
         QComboBox {padding-right:20px;}
         QComboBox::drop-down {border:none; width:21px;}
         QComboBox QAbstractItemView {background:%1; color:%2; selection-background-color:#265fe2;
                                      selection-color:white;}
-        QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
+        QPushButton:focus, QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus,
         QListWidget:focus, QPlainTextEdit:focus {border-color:%6;}
         QPlainTextEdit {padding:8px;}
         QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {color:%3; background:%5;}
@@ -931,6 +936,42 @@ void openComposer(Client *client, QWidget *parent, const QJsonObject &source, co
 }
 
 namespace {
+// Large click targets alongside an editable value with native keyboard support.
+template<typename SpinBox>
+QWidget *stepper(SpinBox *box, const QString &title, const QString &name, const QString &suffix)
+{
+    auto *row = new QWidget;
+    auto *steps = new QHBoxLayout(row);
+    steps->setContentsMargins(0, 0, 0, 0);
+    steps->setSpacing(5);
+    auto *less = button("−", "step");
+    auto *more = button("+", "step");
+    for (auto *b : {less, more}) {
+        b->setFixedWidth(32);
+        b->setAutoRepeat(true);
+    }
+    less->setAccessibleName("减小" + title);
+    more->setAccessibleName("增大" + title);
+    box->setObjectName(name);
+    box->setAccessibleName(title);
+    box->setSuffix(suffix);
+    box->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    box->setAlignment(Qt::AlignCenter);
+    box->setKeyboardTracking(false);
+    steps->addWidget(less);
+    steps->addWidget(box, 1);
+    steps->addWidget(more);
+    QObject::connect(less, &QPushButton::clicked, box, &QAbstractSpinBox::stepDown);
+    QObject::connect(more, &QPushButton::clicked, box, &QAbstractSpinBox::stepUp);
+    const auto updateButtons = [box, less, more]{
+        less->setEnabled(box->value() > box->minimum());
+        more->setEnabled(box->value() < box->maximum());
+    };
+    QObject::connect(box, &SpinBox::valueChanged, row, updateButtons);
+    updateButtons();
+    return row;
+}
+
 class Preview final : public QAbstractScrollArea {
     QImage paper;
     int displayHeight = 0;
@@ -1014,6 +1055,7 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
     auto *prev = button("上一页");
     auto *next = button("下一页");
     auto *pageNumber = label({});
+    pageNumber->setObjectName("printPageNumber");
     controls->addStretch();
     controls->addWidget(prev);
     controls->addWidget(pageNumber);
@@ -1022,8 +1064,17 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
     controls->addWidget(preview->zoom);
     layout->addLayout(controls, 1, 0);
 
-    auto *side = new QVBoxLayout;
-    side->setContentsMargins(22, 24, 22, 18);
+    // Short screens can scroll the settings without losing the save button.
+    auto *settings = new QScrollArea;
+    settings->setWidgetResizable(true);
+    settings->setFrameShape(QFrame::NoFrame);
+    settings->viewport()->setAutoFillBackground(false);
+    auto *panel = new QWidget;
+    settings->setWidget(panel);
+    panel->setAutoFillBackground(false);
+    layout->addWidget(settings, 0, 1);
+    auto *side = new QVBoxLayout(panel);
+    side->setContentsMargins(20, 20, 20, 12);
     side->setSpacing(10);
     side->addWidget(label("打印为 PDF", "heading"));
     const auto mode = message["printMode"].toString();
@@ -1032,20 +1083,80 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
                           mode == "reconstructed" ? "从本地邮件重建的 EML" : "服务器原始 EML", "note"));
     side->addSpacing(5);
     side->addWidget(rule());
-    const auto addChoice = [&](const QString &title, const QStringList &values) {
+    auto *format = new QGridLayout;
+    format->setColumnStretch(1, 1);
+    format->setHorizontalSpacing(14);
+    side->addLayout(format);
+    const auto addChoice = [&](int row, const QString &title, const QStringList &values) {
         auto *box = new Dropdown;
         box->setAccessibleName(title);
         box->addItems(values);
-        side->addSpacing(4);
-        side->addWidget(label(title));
-        side->addWidget(box);
+        format->addWidget(label(title), row, 0);
+        format->addWidget(box, row, 1);
         return box;
     };
-    auto *paper = addChoice("纸张", {"A4     210 × 297 mm", "A5     148 × 210 mm", "Letter     8.5 × 11 in"});
-    auto *direction = addChoice("方向", {"纵向", "横向"});
-    auto *points = addChoice("正文字号", {"小     10 pt", "标准     11 pt", "大     13 pt", "特大     15 pt"});
+    auto *paper = addChoice(0, "纸张", {"A4   210 × 297 mm", "A5   148 × 210 mm", "Letter   8.5 × 11 in"});
+    auto *direction = addChoice(1, "方向", {"纵向", "横向"});
+    auto *points = addChoice(2, "正文字号", {"小     10 pt", "标准     11 pt", "大     13 pt", "特大     15 pt"});
     points->setCurrentIndex(1);
-    side->addSpacing(6);
+    side->addSpacing(3);
+    side->addWidget(rule());
+    auto *density = new QHBoxLayout;
+    density->addWidget(label("排版间距"));
+    density->addStretch();
+    auto *custom = label("自定义", "note");
+    density->addWidget(custom);
+    side->addLayout(density);
+    const MailPrintOptions defaults;
+    struct Preset {
+        QPushButton *choice;
+        qreal line;
+        int gap, margin;
+        bool compress;
+    };
+    auto *choices = new QHBoxLayout;
+    auto presetButton = [&](const QString &text, const QString &name) {
+        auto *choice = button(text, "preset");
+        choice->setObjectName(name);
+        choice->setCheckable(true);
+        choices->addWidget(choice, 1);
+        return choice;
+    };
+    const Preset presets[] = {
+        {presetButton("紧凑", "printCompact"), 1.0, 0, 10, true},
+        {presetButton("标准", "printStandard"), defaults.lineSpacing, defaults.paragraphSpacing,
+                                                defaults.marginMm, defaults.compactBlankLines},
+        {presetButton("宽松", "printLoose"), 1.5, 6, 22, false}
+    };
+    side->addLayout(choices);
+    auto *spacing = new QGridLayout;
+    spacing->setColumnStretch(1, 1);
+    spacing->setHorizontalSpacing(14);
+    spacing->setColumnMinimumWidth(0, dialog.fontMetrics().horizontalAdvance("正文字号"));
+    auto *lines = new QDoubleSpinBox;
+    lines->setRange(1.0, 2.0);
+    lines->setSingleStep(0.05);
+    auto *paragraphs = new QSpinBox;
+    paragraphs->setRange(0, 24);
+    paragraphs->setToolTip("手动换行时增加的间距，自动折行只使用行距");
+    auto *margins = new QSpinBox;
+    margins->setRange(8, 28);
+    spacing->addWidget(label("行距"), 0, 0);
+    spacing->addWidget(stepper(lines, "行距", "printLineSpacing", " 倍"), 0, 1);
+    spacing->addWidget(label("段间距"), 1, 0);
+    spacing->addWidget(stepper(paragraphs, "段间距", "printParagraphSpacing", " pt"), 1, 1);
+    spacing->addWidget(label("页边距"), 2, 0);
+    spacing->addWidget(stepper(margins, "页边距", "printMargin", " mm"), 2, 1);
+    side->addLayout(spacing);
+    auto *blankRow = new QHBoxLayout;
+    auto *blanks = new Switch("压缩空行", false);
+    blanks->setObjectName("printCompactBlanks");
+    blanks->setToolTip("把正文中的连续空行合并成一个小间隙");
+    blankRow->addWidget(label("压缩空行"));
+    blankRow->addStretch();
+    blankRow->addWidget(blanks);
+    side->addLayout(blankRow);
+    side->addWidget(rule());
     const auto files = message["attachments"].toArray().size();
     auto *fileRow = new QHBoxLayout;
     auto *fileLabel = label(QString("包含附件清单（%1）").arg(files));
@@ -1056,7 +1167,7 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
     side->addLayout(fileRow);
     fileLabel->setVisible(files > 0);
     attachments->setVisible(files > 0);
-    auto *note = label(files ? "正文以纯文本排版。附件清单仅显示文件名和大小。" :
+    auto *note = label(files ? "正文以纯文本排版。\n附件清单仅显示文件名和大小。" :
                                "正文以纯文本排版，不加载远程图片。", "note");
     note->setWordWrap(true);
     side->addWidget(note);
@@ -1066,11 +1177,12 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
     save->setDefault(true);
     save->setObjectName("savePdf");
     auto *buttons = new QHBoxLayout;
+    buttons->setContentsMargins(20, 0, 20, 18);
+    buttons->setSpacing(10);
     buttons->addWidget(cancel);
     buttons->addWidget(save, 1);
-    side->addLayout(buttons);
-    layout->addLayout(side, 0, 1, 2, 1);
-    layout->setColumnMinimumWidth(1, 270);
+    layout->addLayout(buttons, 1, 1);
+    layout->setColumnMinimumWidth(1, 300);
 
     int page = 0;
     std::unique_ptr<MailPrintDocument> doc;
@@ -1083,15 +1195,41 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
         save->setEnabled(count > 0);
         preview->showPage(*doc, page);
     };
+    bool applyingPreset = false;
     auto refresh = [&]{
+        if (applyingPreset) return;
         constexpr QPageSize::PageSizeId papers[] = {QPageSize::A4, QPageSize::A5, QPageSize::Letter};
         constexpr int sizes[] = {10, 11, 13, 15};
         const MailPrintOptions options{papers[paper->currentIndex()], direction->currentIndex() == 1,
-                                       sizes[points->currentIndex()], attachments->isChecked()};
+                                       sizes[points->currentIndex()], attachments->isChecked(),
+                                       lines->value(), paragraphs->value(), margins->value(), blanks->isChecked()};
+        bool match = false;
+        for (const auto &preset : presets) {
+            const bool selected = options.lineSpacing == preset.line && options.paragraphSpacing == preset.gap &&
+                                  options.marginMm == preset.margin && options.compactBlankLines == preset.compress;
+            preset.choice->setChecked(selected);
+            match |= selected;
+        }
+        custom->setVisible(!match);
         doc.reset();
         doc = std::make_unique<MailPrintDocument>(message, options);
         showPage(page);
     };
+    auto applyPreset = [&](const Preset &preset) {
+        applyingPreset = true;
+        lines->setValue(preset.line);
+        paragraphs->setValue(preset.gap);
+        margins->setValue(preset.margin);
+        blanks->setChecked(preset.compress);
+        applyingPreset = false;
+        refresh();
+    };
+    for (const auto &preset : presets)
+        QObject::connect(preset.choice, &QPushButton::clicked, &dialog, [&, preset]{ applyPreset(preset); });
+    QObject::connect(lines, &QDoubleSpinBox::valueChanged, &dialog, refresh);
+    QObject::connect(paragraphs, &QSpinBox::valueChanged, &dialog, refresh);
+    QObject::connect(margins, &QSpinBox::valueChanged, &dialog, refresh);
+    QObject::connect(blanks, &QCheckBox::toggled, &dialog, refresh);
     for (auto *box : {paper, direction, points})
         QObject::connect(box, &QComboBox::currentIndexChanged, &dialog, refresh);
     QObject::connect(attachments, &QCheckBox::toggled, &dialog, refresh);
@@ -1106,7 +1244,7 @@ bool printMailPdf(QWidget *parent, const QJsonObject &message)
         if (doc->savePdf(path)) dialog.accept();
         else QMessageBox::warning(&dialog, "无法保存 PDF", "请检查目标文件、目录权限和可用磁盘空间。");
     });
-    refresh();
+    applyPreset(presets[1]);
     dialog.resize(QSize(900, 740).boundedTo(dialog.screen()->availableSize() - QSize(50, 70)));
     return dialog.exec() == QDialog::Accepted;
 }

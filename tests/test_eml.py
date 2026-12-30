@@ -292,7 +292,20 @@ class OfflinePrintTest(unittest.TestCase):
         mail = EmailMessage(policy=policy.SMTP)
         mail.set_content('<p>A\n  B</p><ul><li>一</li><li>二</li></ul>'
                          '<table><tr><td>周五</td><td>14:00</td></tr></table>', subtype='html')
-        self.assertEqual(self.read(mail.as_bytes())['body'], 'A B\n•  一\n•  二\n周五\t14:00')
+        self.assertEqual(self.read(mail.as_bytes())['body'], 'A B\n• 一\n• 二\n周五\t14:00')
+
+    def test_html_print_preserves_explicit_breaks(self):
+        mail = EmailMessage(policy=policy.SMTP)
+        mail['Subject'] = 'Print line breaks'
+        mail.set_content(
+            '<html><body>开头<br />\r\n <br/>第一段带有\r\n'
+            ' 源码折行<br>次行<br><br>第三段'
+            '<table><tr><td>备注<br/><br/>内文</td></tr></table>'
+            '<div>尾行</div><pre>  缩进\r\n\r\n  第二行</pre></body></html>',
+            subtype='html', cte='quoted-printable')
+        self.assertEqual(self.read(mail.as_bytes())['body'],
+                         '开头\n\n第一段带有 源码折行\n次行\n\n第三段\n'
+                         '备注\n\n内文\n尾行\n  缩进\n\n  第二行')
 
     def test_choose_one_source_and_only_regular_eml(self):
         self.file.write_bytes(original())

@@ -5,10 +5,12 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QRegularExpression>
 #include <QProcess>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -33,6 +35,55 @@ static bool checkPdf(const QString &path, int pages, const QStringList &expected
         }
     }
     return true;
+}
+
+static bool checkSpacing(const QString &path)
+{
+    QString body;
+    QStringList markers;
+    for (int i = 0; i < 180; ++i) {
+        markers << QString("Row%1.").arg(i);
+        body += markers.last() + " " + QString("Sample text ").repeated(i % 3 ? 1 : 18);
+        body += i % 2 ? "\n" : "\n\n\n";
+    }
+    const QJsonObject mail{{"body", body}};
+    const MailPrintOptions tight{QPageSize::A4, false, 11, true, 1.0, 0, 10, true};
+    const MailPrintDocument doc(mail, tight);
+    if (doc.pageCount() < 2 || !doc.savePdf(path) ||
+        !checkPdf(path, doc.pageCount(), markers, false)) return false;
+
+    // Vary one control at a time without relying on any particular system font.
+    auto morePages = [&](const MailPrintOptions &o) {
+        return MailPrintDocument(mail, o).pageCount() > doc.pageCount();
+    };
+    auto lines = tight, paragraphs = tight, margins = tight, blanks = tight;
+    lines.lineSpacing = 2.0;
+    paragraphs.paragraphSpacing = 24;
+    margins.marginMm = 28;
+    blanks.compactBlankLines = false;
+    return morePages(lines) && morePages(paragraphs) && morePages(margins) && morePages(blanks);
+}
+
+static bool checkPresets(QDialog *dialog)
+{
+    auto *compact = dialog->findChild<QPushButton*>("printCompact");
+    auto *standard = dialog->findChild<QPushButton*>("printStandard");
+    auto *loose = dialog->findChild<QPushButton*>("printLoose");
+    auto *lines = dialog->findChild<QDoubleSpinBox*>("printLineSpacing");
+    auto *paragraphs = dialog->findChild<QSpinBox*>("printParagraphSpacing");
+    auto *margin = dialog->findChild<QSpinBox*>("printMargin");
+    auto *blanks = dialog->findChild<QCheckBox*>("printCompactBlanks");
+    if (!compact || !standard || !loose || !lines || !paragraphs || !margin || !blanks) return false;
+    loose->click();
+    if (!loose->isChecked()) return false;
+    compact->click();
+    if (!compact->isChecked() || lines->value() != 1.0 || paragraphs->value() != 0 ||
+        margin->value() != 10 || !blanks->isChecked()) return false;
+    paragraphs->setValue(17);
+    if (compact->isChecked() || standard->isChecked() || loose->isChecked()) return false;
+    standard->click();
+    return standard->isChecked() && lines->value() == 1.25 && paragraphs->value() == 3 &&
+           margin->value() == 17 && !blanks->isChecked();
 }
 
 int main(int argc, char **argv)
@@ -102,10 +153,12 @@ int main(int argc, char **argv)
             {"BEGIN","last@example.test",QString(350,'a'),"END"}, false)) return 6;
     if (!QFile::link(full, home.filePath("link.pdf")) || doc.savePdf(home.filePath("link.pdf"))
         || doc.savePdf(home.path()) || doc.savePdf(home.filePath("missing/dir.pdf"))) return 7;
+    if (!checkSpacing(home.filePath("spacing.pdf"))) return 11;
     bool changed = false;
     QTimer::singleShot(10, &app, [&]{
         auto *dialog = qobject_cast<QDialog*>(app.activeModalWidget());
         if (!dialog) return;
+        if (!checkPresets(dialog)) return dialog->reject();
         for (auto *box : dialog->findChildren<QComboBox*>()) box->setCurrentIndex(box->count()-1);
         for (auto *check : dialog->findChildren<QCheckBox*>()) check->click();
         for (auto *button : dialog->findChildren<QPushButton*>()) {

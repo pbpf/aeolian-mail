@@ -47,7 +47,7 @@ TOO_LARGE = '此邮件超过 32 MiB 下载限制，请在网页版邮箱中查�
 UNREADABLE = '邮件格式异常，无法显示正文，请在网页版邮箱中查看。'
 
 # RFC 2971. Never derive this string from account information or machine data.
-IMAP_ID = '("name" "Aeolian" "version" "0.1.5" "vendor" "Aeolian Project")'
+IMAP_ID = '("name" "Aeolian" "version" "0.1.6" "vendor" "Aeolian Project")'
 
 
 class _MailError(Exception):
@@ -459,20 +459,45 @@ class _TextHTML(HTMLParser):
         self.link = ''
         self.for_print = for_print
         self.preformatted = False
+        self.block_break = False
+        self.explicit_breaks = 0
+
+    def _block_boundary(self):
+        if self.for_print:
+            self.block_break = True
+        else:
+            self.parts.append('\n')
+
+    def _append_text(self, text):
+        if self.for_print:
+            breaks = max(self.explicit_breaks, int(self.block_break))
+            if not self.preformatted:
+                text = re.sub(r'[ \t\r\n\f]+', ' ', text)
+                if breaks or not self.parts or self.parts[-1].endswith(' '):
+                    text = text.lstrip(' ')
+            if not text:
+                return
+            if breaks and self.parts:
+                self.parts.append('\n' * breaks)
+            self.block_break = False
+            self.explicit_breaks = 0
+        self.parts.append(text)
 
     def handle_starttag(self, tag, attrs):
         if tag in self.skip:
             self.hidden.append(tag)
+        elif not self.hidden and self.for_print and tag == 'br':
+            self.explicit_breaks += 1
         elif not self.hidden and self.for_print and tag == 'pre':
             self.preformatted = True
-            self.parts.append('\n')
+            self._block_boundary()
         elif not self.hidden and tag == 'a':
             url = dict(attrs).get('href') or ''
             self.link = url if re.fullmatch(r'https?://[^\s]{1,2048}', url, re.I) else ''
         elif not self.hidden and tag in self.blocks:
-            self.parts.append('\n')
+            self._block_boundary()
             if self.for_print and tag == 'li':
-                self.parts.append('•  ')
+                self._append_text('• ')
 
     def handle_endtag(self, tag):
         if self.hidden:
@@ -480,21 +505,22 @@ class _TextHTML(HTMLParser):
                 self.hidden.pop()
         elif tag == 'a' and self.link:
             if not self.parts or self.parts[-1].strip() != self.link:
-                self.parts.append(' (' + self.link + ')')
+                self._append_text(' (' + self.link + ')')
             self.link = ''
+        elif tag == 'br' and self.for_print:
+            # HTMLParser calls the end handler for <br/> as well.
+            pass
         elif tag in self.blocks:
-            self.parts.append('\n')
+            self._block_boundary()
         elif self.for_print and tag == 'pre':
             self.preformatted = False
-            self.parts.append('\n')
+            self._block_boundary()
         elif tag in ('td', 'th'):
             self.parts.append('\t' if self.for_print else ' ')
 
     def handle_data(self, data):
         if not self.hidden:
-            if self.for_print and not self.preformatted:
-                data = re.sub(r'[ \t\r\n]+', ' ', data)
-            self.parts.append(data)
+            self._append_text(data)
 
 
 def _text(data: bytes, charset, kind: str, clipped=False, *, for_print=False) -> str:
@@ -507,7 +533,13 @@ def _text(data: bytes, charset, kind: str, clipped=False, *, for_print=False) ->
         except (ValueError, AssertionError):
             if for_print:
                 raise _MailError('无法完整解析邮件的 HTML 正文。') from None
-        text = '\n'.join(line.strip() for line in ''.join(html.parts).splitlines() if line.strip())
+        text = ''.join(html.parts)
+        if for_print:
+            # Strip trailing formatting whitespace while retaining blank lines
+            # from consecutive <br> tags and indentation inside <pre>.
+            text = '\n'.join(line.rstrip() for line in text.splitlines())
+        else:
+            text = '\n'.join(line.strip() for line in text.splitlines() if line.strip())
     text = text.replace('\x00', '').replace('\r\n', '\n')
     if for_print:
         text = text.strip('\n')

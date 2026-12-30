@@ -17,7 +17,7 @@
 
 namespace {
 constexpr int resolution = 144;
-constexpr int margin = 96, top = 139, bottom = 130;
+constexpr int pixelsPerPoint = resolution / 72;
 constexpr int maxPages = 2000;
 const QColor ink("#182638"), bodyColor("#233143"), muted("#53677d"), blue("#225ab4"), rule("#cbd5df");
 
@@ -25,7 +25,7 @@ QFont face(int points, bool bold = false)
 {
     QFont font;
     font.setFamilies({"WenQuanYi Micro Hei", "Noto Sans CJK SC", "sans-serif"});
-    font.setPixelSize(points * 2);
+    font.setPixelSize(points * pixelsPerPoint);
     font.setWeight(bold ? QFont::Bold : QFont::Normal);
     font.setHintingPreference(QFont::PreferNoHinting);
     return font;
@@ -129,22 +129,25 @@ struct MailPrintDocument::Data {
     // QTextLine borrows its backing layout. Keep each paragraph at a stable address.
     std::deque<QTextLayout> paragraphs;
     QList<Page> pages;
-    qreal y = top;
+    int margin = 0;
+    qreal y = 0;
+    int top() const { return margin + 53; }
+    int footer() const { return size.height() - margin - 40; }
     int width() const { return size.width() - margin * 2; }
-    int end() const { return size.height() - bottom; }
+    int end() const { return footer() - 32; }
 
     bool room(qreal height)
     {
         if (y + height <= end()) return true;
         if (pages.size() >= maxPages) return false;
         pages.append(Page{});
-        y = top;
+        y = top();
         return true;
     }
 
     // Plain text only. No resource loading or interpretation of markup.
     bool paragraph(const QString &text, const QFont &font, QColor color, int indent = 0,
-                   const QString &label = {}, bool quote = false)
+                   const QString &label = {}, bool quote = false, qreal lineSpacing = 0)
     {
         if (text.isEmpty()) return true;
         auto &layout = paragraphs.emplace_back(text, font);
@@ -163,7 +166,10 @@ struct MailPrintDocument::Data {
             QTextLine line = layout.createLine();
             if (!line.isValid()) break;
             line.setLineWidth(width() - indent);
-            const qreal height = qMax(line.height(), font.pixelSize() * 1.62);
+            // Respect fallback font metrics, even at single spacing. The subject,
+            // address rows and attachment list keep their own typography.
+            const qreal height = lineSpacing > 0 ? line.height() * lineSpacing :
+                                                   qMax(line.height(), font.pixelSize() * 1.62);
             const bool first = line.textStart() == 0;
             const bool more = line.textStart() + line.textLength() < text.size();
             if (!room(first && more ? height * 2 : height)) {
@@ -176,7 +182,7 @@ struct MailPrintDocument::Data {
                 auto key = field.createLine();
                 key.setLineWidth(indent);
                 field.endLayout();
-                pages.last().lines.append({key, {margin, y}, muted, false});
+                pages.last().lines.append({key, {qreal(margin), y}, muted, false});
             }
             pages.last().lines.append({line, {qreal(margin + indent), y}, color, quote});
             y += height;
@@ -191,6 +197,8 @@ struct MailPrintDocument::Data {
                             options.landscape ? QPageLayout::Landscape : QPageLayout::Portrait, {});
         paper.setMode(QPageLayout::FullPageMode);
         size = paper.fullRectPixels(resolution).size();
+        margin = qRound(qBound(8, options.marginMm, 28) * resolution / 25.4);
+        y = top();
         pages.append(Page{});
         title = subjectOf(m);
         if (const auto stamp = m["timestamp"].toInteger())
@@ -214,14 +222,27 @@ struct MailPrintDocument::Data {
         QString body = m["body"].toString();
         body.replace("\r\n", "\n").replace('\r', '\n');
         const auto font = face(options.points);
+        const qreal spacing = qBound(1.0, options.lineSpacing, 2.0);
+        const int gap = qBound(0, options.paragraphSpacing, 24) * pixelsPerPoint;
         if (body.trimmed().isEmpty()) body = "（无正文）";
+        bool hasParagraph = false;
+        int blankLines = 0;
         for (const auto part : QStringView(body).tokenize(u'\n')) {
             if (part.trimmed().isEmpty()) {
-                if (y > top) y = qMin(qreal(end()), y + font.pixelSize());
+                ++blankLines;
                 continue;
             }
+            // Apply gaps only between paragraphs, never at a page boundary or
+            // between visual lines that were wrapped by QTextLayout.
+            if (hasParagraph) {
+                y += gap;
+                if (blankLines)
+                    y += options.compactBlankLines ? 3 * pixelsPerPoint : blankLines * font.pixelSize() * 0.75;
+            }
+            blankLines = 0;
+            hasParagraph = true;
             const bool quote = part.startsWith(u'>');
-            if (!paragraph(part.toString(), font, quote ? muted : bodyColor, quote ? 22 : 0, {}, quote))
+            if (!paragraph(part.toString(), font, quote ? muted : bodyColor, quote ? 22 : 0, {}, quote, spacing))
                 return false;
         }
 
@@ -268,7 +289,9 @@ void MailPrintDocument::paintPage(QPainter &p, int page, const QRectF &target) c
     p.setRenderHint(QPainter::TextAntialiasing);
     p.fillRect(QRect(QPoint(), size()), Qt::white);
     const int width = data->width();
-    const int foot = size().height() - 90;
+    const int margin = data->margin;
+    const int foot = data->footer();
+    const QRect header(margin, margin - 9, width, 40);
     p.setFont(face(9));
     const auto fit = [&](const QString &text) {
         return QFontMetricsF(p.font()).elidedText(text, Qt::ElideRight, width - 310);
@@ -276,14 +299,17 @@ void MailPrintDocument::paintPage(QPainter &p, int page, const QRectF &target) c
     p.setPen(blue);
     if (page == 0) {
         p.setPen(QPen(blue, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.drawRoundedRect(QRectF(margin+1, 80, 28, 20), 3, 3);
-        p.drawPolyline(QPolygonF{{margin+2, 82}, {margin+15, 92}, {margin+28, 82}});
-        p.drawText(QRect(margin+42, 69, 190, 40), Qt::AlignVCenter, "电子邮件");
+        p.save();
+        p.translate(margin, margin);
+        p.drawRoundedRect(QRectF(1, 1, 28, 20), 3, 3);
+        p.drawPolyline(QPolygonF{{2, 3}, {15, 13}, {28, 3}});
+        p.restore();
+        p.drawText(header.adjusted(42, 0, 0, 0), Qt::AlignVCenter, "电子邮件");
     } else {
-        p.drawText(QRect(margin, 69, width, 40), Qt::AlignVCenter, fit(data->title));
+        p.drawText(header, Qt::AlignVCenter, fit(data->title));
     }
     p.setPen(muted);
-    p.drawText(QRect(margin, 69, width, 40), Qt::AlignRight | Qt::AlignVCenter, data->date);
+    p.drawText(header, Qt::AlignRight | Qt::AlignVCenter, data->date);
     const auto &sheet = data->pages.at(page);
     for (const auto &line : sheet.lines) {
         if (line.quote) p.fillRect(QRectF(margin, line.position.y(), 4, line.text.height()), rule);

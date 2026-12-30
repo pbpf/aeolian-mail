@@ -80,11 +80,13 @@ chmod +x ./Aeolian-0.1.4-x86_64.AppImage
 
 还可以在支持快捷操作的桌面菜单中右击风铃邮件，选择「打印本地 EML 为 PDF」。命令行执行 `aeolian --print-eml` 可直接打开文件选择框，也可以用 `aeolian --print-eml "会议安排.eml"` 指定文件。独立打印不会启动收信服务、打开邮件库或将文件导入收件箱。
 
-![使用虚构邮件演示打印预览、纸张方向、字号与附件清单](docs/print.png)
+![使用虚构邮件演示 PDF 预览和排版间距设置](docs/print.png)
 
 预览中可调整纸张、方向和正文字号，双击预览切换整页和适合宽度，用 Page Up 和 Page Down 翻页。点「保存为 PDF…」后选择位置。正文优先使用纯文本，HTML 邮件提取文字和链接，不加载远程图片。附件清单可关闭，仅列出文件名和大小。EML 上限为 32 MiB，打印正文最多 2,097,152 个字符、2,000 页。
 
 **邮件来源**　收件箱中的邮件通过 IMAP 或 POP3 重新取得原件，保留原始邮件头和附件。草稿与已发送邮件从本机内容重建，需要原附件仍可用。旧版记录缺少附件内容摘要，只能核对大小与修改时间，请确认附件内容。无法取得原件或重建附件时，若有可用的缓存正文，可以确认改用纯文本副本。副本不含原始邮件头和附件，超长正文可能已截断。
+
+从 0.1.6 起，可在「排版间距」选择紧凑、标准或宽松预设，也可手动调整行距、段间距和页边距。标准和宽松保留邮件中的连续空行。开启「压缩空行」会把连续空行合为一个小间隙，适合节省纸张。
 
 EML 和 PDF 可能含个人信息。分享前请核对收发件人、引用内容和附件。
 
@@ -154,7 +156,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ./build/aeolian
-./packaging/build-deb.sh build aeolian_0.1.5_amd64.deb
+./packaging/build-deb.sh build aeolian_0.1.6_amd64.deb
 ```
 
 测试使用临时数据库、离线邮件样本、隔离套接字、临时证书、独立 D-Bus 会话和临时密钥环。系统无 GNOME Keyring 时会跳过可选的密钥环集成测试。请使用 CTest 运行，避免在日常桌面的会话总线上直接执行桌面测试。
@@ -164,8 +166,8 @@ ctest --test-dir build --output-on-failure
 在 Debian 13 amd64 的上述构建环境中另装 `patchelf`、`squashfs-tools`。从 [AppImage 官方 type2-runtime 发行页](https://github.com/AppImage/type2-runtime/releases/tag/continuous) 取得 `runtime-x86_64`。脚本离线打包并校验运行时 SHA-256，本版使用提交 `fedfad51acc2860b2916a1eef32ba4a500ff31ef` 的产物。若滚动发行已更新，请先核实新版来源和摘要再更新脚本中的校验值。
 
 ```sh
-./packaging/build-appimage.py build /path/to/runtime-x86_64 Aeolian-0.1.5-x86_64.AppImage
-./tests/check-appimage.sh ./Aeolian-0.1.5-x86_64.AppImage
+./packaging/build-appimage.py build /path/to/runtime-x86_64 Aeolian-0.1.6-x86_64.AppImage
+./tests/check-appimage.sh ./Aeolian-0.1.6-x86_64.AppImage
 ```
 
 集成测试在临时用户目录、独立会话总线中验证菜单安装、启动、后台进程与卸载。分发二进制包前请核对[第三方组件与源码说明](THIRD_PARTY.md)。
