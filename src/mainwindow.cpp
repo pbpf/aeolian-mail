@@ -38,6 +38,7 @@
 #include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <optional>
 
 namespace {
 
@@ -468,6 +469,7 @@ struct MainWindow::Ui {
     bool composeWhenReady = false;
     bool compact = QSettings().value("window/compact", false).toBool();
     QString errorText;
+    std::optional<QString> syncErrorAccount;
 
     void build();
     void buildReader();
@@ -1033,6 +1035,7 @@ void MainWindow::Ui::adapt()
 
 void MainWindow::Ui::report(const QString &text, bool failed)
 {
+    syncErrorAccount.reset();
     errorText = text.simplified();
     errorLabel->parentWidget()->setVisible(!errorText.isEmpty());
     if (!errorText.isEmpty()) {
@@ -1164,8 +1167,13 @@ void MainWindow::Ui::setStatus(const QString &id, const QString &text, bool erro
         }
     }
     updateStatus();
-    if (error && (id.isEmpty() || accountId.isEmpty() || id == accountId))
+    if (error && (id.isEmpty() || accountId.isEmpty() || id == accountId)) {
         report(text);
+        syncErrorAccount = id;
+    } else if (!error && syncErrorAccount &&
+               (id.isEmpty() || id == *syncErrorAccount || (syncErrorAccount->isEmpty() && !hasError))) {
+        report({});
+    }
 }
 
 void MainWindow::Ui::syncNow()

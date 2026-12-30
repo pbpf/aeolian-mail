@@ -48,7 +48,7 @@ TOO_LARGE = '此邮件超过 32 MiB 下载限制，请在网页版邮箱中查�
 UNREADABLE = '邮件格式异常，无法显示正文，请在网页版邮箱中查看。'
 
 # RFC 2971. Never derive this string from account information or machine data.
-IMAP_ID = '("name" "Aeolian" "version" "0.1.11" "vendor" "Aeolian Project")'
+IMAP_ID = '("name" "Aeolian" "version" "0.1.12" "vendor" "Aeolian Project")'
 
 
 class _MailError(Exception):

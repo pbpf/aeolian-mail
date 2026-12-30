@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Aeolian contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Test locked metadata without asking a real keyring to unlock."""
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -8,6 +9,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"worker"))
+import bridge
 import store
 import vault
 
@@ -60,6 +62,45 @@ class VaultLockTests(unittest.TestCase):
         self.service.unlock_sync.return_value = (1, [collection])
         vault.unlock(["absent"])
         self.service.unlock_sync.assert_called_once_with([collection], None)
+
+    def test_login_copy_takes_precedence_over_original(self):
+        login_path = "/test/collection/login"
+        login = self.secret.Collection.for_alias_sync.return_value = Mock()
+        login.get_object_path.return_value = login_path
+        original = self.item
+        original.get_object_path.return_value = "/test/collection/default/old"
+        copy = Mock()
+        copy.get_locked.return_value = False
+        copy.get_object_path.return_value = login_path + "/new"
+        copy.get_secret.return_value.get_text.return_value = json.dumps(dict(incoming="in", outgoing="out"))
+        self.service.search_sync.side_effect = lambda schema, *_: {
+            None: [original, copy], vault.SCHEMA: [original, copy], vault.LEGACY_SCHEMA: [],
+        }[schema]
+        self.assertEqual(vault.read("sample"), ("in", "out"))
+        vault.unlock(["sample"])
+        self.service.unlock_sync.assert_not_called()
+        self.secret.password_store_sync.return_value = True
+        vault.write("sample", "test@example.test", "new-in", "new-out")
+        self.assertEqual(self.secret.password_store_sync.call_args.args[2], login_path)
+        self.secret.password_clear_sync.assert_not_called()
+        original.load_secret_sync.assert_not_called()
+
+        # If the preferred collection is locked, never use an older copy.
+        copy.get_locked.return_value = True
+        original.get_locked.return_value = False
+        self.service.search_sync.side_effect = lambda schema, *_: {
+            None: [original, copy], vault.SCHEMA: [original], vault.LEGACY_SCHEMA: [],
+        }[schema]
+        with self.assertRaises(vault.Locked):
+            vault.read("sample")
+        original.load_secret_sync.assert_not_called()
+
+
+class StartupRequestTests(unittest.TestCase):
+    def test_ensure_service_returns_success(self):
+        with patch.object(bridge.startup, "ensure_service") as ensure:
+            self.assertEqual(bridge.dispatch(None, "ensureService", {}), {})
+        ensure.assert_called_once_with()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Aeolian contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""One Secret Service item per account. No passwords in SQLite or argv."""
+"""Secret Service credentials. No passwords in SQLite or argv."""
 import json
 from store import Problem
 
@@ -32,10 +32,22 @@ def _search(secret, service, schema, aid):
     return service.search_sync(schema, {"account": aid}, secret.SearchFlags.ALL, None) or ()
 
 
-def _locked_items(secret, service, aid):
+def _scope(secret, service, aid):
     # Some providers mask schema attributes until a collection is unlocked.
-    # Search by account for lock state only. Never load a secret this way.
-    return [item for item in _search(secret, service, None, aid) if item.get_locked()]
+    # Account-only matches select a collection and lock state, never a secret.
+    items = _search(secret, service, None, aid)
+    if items:
+        login = secret.Collection.for_alias_sync(service, "login", secret.CollectionFlags.NONE, None)
+        if login:
+            path = login.get_object_path()
+            preferred = [item for item in items if _belongs_to(item, path)]
+            if preferred:
+                return preferred, path
+    return items, None
+
+
+def _belongs_to(item, collection):
+    return item.get_object_path().startswith(collection + "/")
 
 
 def _locked_default(secret, service):
@@ -47,9 +59,12 @@ def _read(aid):
     try:
         secret, _ = backend()
         service = secret.Service.get_sync(secret.ServiceFlags.NONE, None)
+        matches, collection = _scope(secret, service, aid)
         for name in (SCHEMA, LEGACY_SCHEMA):
             _, schema = backend(name)
             items = _search(secret, service, schema, aid)
+            if collection:
+                items = [item for item in items if _belongs_to(item, collection)]
             for item in items:
                 if not item.get_locked() and item.load_secret_sync(None):
                     pair = json.loads(item.get_secret().get_text())
@@ -57,7 +72,7 @@ def _read(aid):
             # Respect the current schema's precedence when it is locked.
             if any(item.get_locked() for item in items):
                 raise Locked()
-        if _locked_items(secret, service, aid) or _locked_default(secret, service):
+        if any(item.get_locked() for item in matches) or (not collection and _locked_default(secret, service)):
             raise Locked()
     except Problem:
         raise
@@ -76,6 +91,16 @@ def read(aid, *, interactive=False):
         return _read(aid)
 
 
+def _unlock(service, items, progress=None):
+    if not items:
+        return
+    if progress:
+        progress("等待系统密钥环解锁…")
+    count, _ = service.unlock_sync(items, None)
+    if not count:
+        raise Locked()
+
+
 def unlock(aids, progress=None):
     """Ask the platform to unlock matching items after a manual sync click."""
     if not aids:
@@ -83,19 +108,13 @@ def unlock(aids, progress=None):
     try:
         secret, _ = backend()
         service = secret.Service.get_sync(secret.ServiceFlags.NONE, None)
-        matched = [_search(secret, service, None, aid) for aid in aids]
+        matched = [_scope(secret, service, aid)[0] for aid in aids]
         items = [item for matches in matched for item in matches if item.get_locked()]
         if not items and any(not matches for matches in matched):
             # Some providers do not expose enough item metadata while locked.
             if collection := _locked_default(secret, service):
                 items.append(collection)
-        if not items:
-            return
-        if progress:
-            progress("等待系统密钥环解锁…")
-        count, _ = service.unlock_sync(items, None)
-        if not count:
-            raise Locked()
+        _unlock(service, items, progress)
     except Problem:
         raise
     except Exception:
@@ -106,11 +125,19 @@ def write(aid, label, incoming, outgoing):
     secret, schema = backend()
     data = json.dumps({"incoming": incoming, "outgoing": outgoing})
     try:
-        if secret.password_store_sync(schema, {"account": aid}, secret.COLLECTION_DEFAULT,
+        service = secret.Service.get_sync(secret.ServiceFlags.NONE, None)
+        _, collection = _scope(secret, service, aid)
+        if secret.password_store_sync(schema, {"account": aid}, collection or secret.COLLECTION_DEFAULT,
                                       "风铃邮件 · " + label, data, None):
             # Only retire the legacy entry after an explicit successful save.
+            # Leave the original collection alone when updating a login copy.
             _, legacy = backend(LEGACY_SCHEMA)
-            secret.password_clear_sync(legacy, {"account": aid}, None)
+            if collection:
+                for item in _search(secret, service, legacy, aid):
+                    if _belongs_to(item, collection):
+                        item.delete_sync(None)
+            else:
+                secret.password_clear_sync(legacy, {"account": aid}, None)
             return
     except Exception:
         pass
@@ -119,9 +146,18 @@ def write(aid, label, incoming, outgoing):
 
 def forget(aid):
     try:
+        secret, _ = backend()
+        service = secret.Service.get_sync(secret.ServiceFlags.NONE, None)
+        # Secret Service clears unlocked items only. Account removal also
+        # needs to clear any retained copy in the previous collection.
+        _unlock(service, [item for item in _search(secret, service, None, aid) if item.get_locked()])
+        if any(item.get_locked() for item in _search(secret, service, None, aid)):
+            raise Locked()
         # If deletion fails part-way, the old credentials must not become active.
         for name in (LEGACY_SCHEMA, SCHEMA):
-            secret, schema = backend(name)
+            _, schema = backend(name)
             secret.password_clear_sync(schema, {"account": aid}, None)
+    except Problem:
+        raise
     except Exception:
         raise Problem(ERROR) from None

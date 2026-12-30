@@ -143,7 +143,7 @@ def dispatch(db, op, args, progress=None):
         result = store.state(db)
         result["settings"]["autostart"] = startup.enabled()
         return result
-    if op == "settingsSave":
+    elif op == "settingsSave":
         if "autostart" in args:
             startup.configure(bool(args["autostart"]))
         store.save_settings(db, args)

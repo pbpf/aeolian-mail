@@ -137,6 +137,11 @@ static bool testSyncProgress(Client &client, MainWindow &window) {
         return false;
     client.statusChanged("sample", "已同步", false);
     if (!status->accessibleName().startsWith("已同步") || sync->toolTip() != normal) return false;
+    client.statusChanged("sample", "系统密钥环已锁定。", true);
+    auto *banner = window.findChild<QLabel*>("errorText");
+    if (!banner || !banner->isVisible()) return false;
+    client.statusChanged("sample", "已同步", false);
+    if (banner->isVisible()) return false;
     client.statusChanged("sample", "正在检查新邮件…", false);
     client.statusChanged({}, "邮件助手意外停止", true);
     return status->accessibleName().contains("意外停止") && sync->toolTip() == normal && sync->isEnabled();

@@ -261,8 +261,13 @@ def receive(account, known, emit, limit, **kwargs):
         assert not api.CanHide(), "Headless desktop must never hide the last window"
         window=subprocess.Popen([binary])
         wait(lambda:bus.name_has_owner(UI))
+        statuses = []
+        signal = api.connect_to_signal("StatusChanged", lambda *args: statuses.append(args))
         api.Sync("test")
         wait(lambda:len(notify.messages)==2)
+        assert ("test", "已同步", False) in statuses
+        assert not any(failed for _, _, failed in statuses), statuses
+        signal.remove()
         assert "1 封" in notify.messages[-1][1] and "read" in notify.messages[-1][2]
         notify.ActionInvoked(2,"default")
         wait(lambda:store.state(db)["unread"]==1)
