@@ -16,3 +16,10 @@ Keywords=Mail;IMAP;POP3;SMTP;Aeolian;
 Keywords[zh_CN]=风铃;邮件;邮箱;IMAP;POP3;SMTP;Aeolian;
 StartupNotify=true
 StartupWMClass=aeolian
+Actions=PrintEml;
+
+[Desktop Action PrintEml]
+Name=Print local EML to PDF
+Name[zh_CN]=打印本地 EML 为 PDF
+Exec=aeolian --print-eml
+Icon=document-print

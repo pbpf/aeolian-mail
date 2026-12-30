@@ -10,11 +10,11 @@ Comment:
  templates, the application icon and raster versions of that icon.
 
 Files: README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md BRANDING.md
- THIRD_PARTY.md docs/inbox.png
+ THIRD_PARTY.md docs/inbox.png docs/print.png
 Copyright: 2026 Aeolian contributors
 License: CC-BY-SA-4.0
 Comment:
- The documentation text and example screenshot are licensed under
+ The documentation text and example screenshots are licensed under
  CC BY-SA 4.0. Code examples in the documentation use GPL-3+.
  Attribution may be given as "Aeolian contributors" with a link to
  https://github.com/pbpf/aeolian-mail and a note of any changes.

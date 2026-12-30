@@ -19,6 +19,7 @@
 /CMakeUserPresets.json
 /aeolian
 /aeolian_ui_test
+/aeolian_print_test
 /*_autogen/
 /.qt/
 /aeolian.service

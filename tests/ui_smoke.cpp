@@ -14,6 +14,7 @@
 #include <QTest>
 #include <QProcess>
 #include <QFile>
+#include <QFileDialog>
 #include <QTimer>
 #include <QComboBox>
 #include <QDialog>
@@ -235,6 +236,67 @@ static int testUnread(MainWindow &window, QListWidget *list, QTextEdit *body,
     return 0;
 }
 
+static bool testMailExports(MainWindow &window, QListWidget *list, QTextEdit *body, const QDir &dir) {
+    // Use the offline draft even for cancellation so a regression cannot initiate a download.
+    auto *print = window.findChild<QPushButton*>("printPdf");
+    auto *eml = window.findChild<QPushButton*>("exportEml");
+    auto *local = window.findChild<QPushButton*>("printLocalEml");
+    auto *rail = window.findChild<QWidget*>("rail");
+    if (!print || !eml || !local || !local->isVisible() || !rail) return false;
+    for (auto *b : rail->findChildren<QAbstractButton*>())
+        if (b->text()=="草稿箱") b->click();
+    if (!QTest::qWaitFor([&]{return list->count()==1 && list->item(0)->text().contains("读书会邀请函");},3000))
+        return false;
+    list->setCurrentRow(0);
+    if (!QTest::qWaitFor([&]{return body->toPlainText().contains("周六") &&
+                                     print->isVisible() && eml->isVisible();},3000)) return false;
+
+    // Both Ctrl+P and Ctrl+O open the preview asynchronously after the worker replies.
+    enum { PrintDraft, CancelExport, SaveDraft, PrintFile } step = PrintDraft;
+    int previews = 0, saves = 0, opens = 0;
+    QTimer dialogs;
+    QObject::connect(&dialogs,&QTimer::timeout,&window,[&] {
+        auto *dialog = qobject_cast<QDialog*>(qApp->activeModalWidget());
+        if (!dialog) return;
+        if (dialog->objectName()=="mailPrintDialog") ++previews;
+        if (auto *picker = qobject_cast<QFileDialog*>(dialog)) {
+            const bool saving = picker->acceptMode()==QFileDialog::AcceptSave;
+            if (saving) ++saves;
+            else ++opens;
+            if ((saving && step==SaveDraft && saves==2) || (!saving && step==PrintFile && opens==1)) {
+                picker->setDirectory(dir);
+                picker->setFocus(); // selectFile preserves text in a focused filename editor.
+                picker->selectFile(saving ? "draft" : "draft.eml");
+                return dialog->accept();
+            }
+        }
+        dialog->reject();
+    });
+    dialogs.start(10);
+    auto shortcut = [&](Qt::Key key, Qt::KeyboardModifiers modifiers=Qt::ControlModifier) {
+        window.activateWindow();
+        body->setFocus();
+        if (!QTest::qWaitFor([&]{return body->hasFocus();},1000)) return false;
+        QTest::keyClick(body,key,modifiers);
+        return true;
+    };
+    if (!shortcut(Qt::Key_P) || !QTest::qWaitFor([&]{return previews==1 && print->isEnabled();},4000))
+        return false;
+    step = CancelExport;
+    if (!shortcut(Qt::Key_S,Qt::ControlModifier | Qt::ShiftModifier) || saves!=1 || !eml->isEnabled())
+        return false;
+    step = SaveDraft;
+    eml->click();
+    QFile file(dir.filePath("draft.eml"));
+    if (saves!=2 || !QTest::qWaitFor([&]{return file.exists() && eml->isEnabled();},4000)
+        || !file.open(QIODevice::ReadOnly)) return false;
+    const auto raw = file.readAll();
+    if (!raw.contains("Subject:") || !raw.contains("text/plain") || !raw.contains("lin@example.test")) return false;
+    step = PrintFile;
+    return shortcut(Qt::Key_O) && opens==1 &&
+           QTest::qWaitFor([&]{return previews==2 && local->isEnabled();},4000);
+}
+
 int main(int argc,char **argv) {
     QTemporaryDir tmp;
     if (!tmp.isValid()) return 1;
@@ -243,6 +305,7 @@ int main(int argc,char **argv) {
     qputenv("QT_QPA_PLATFORM","offscreen");
     qputenv("QT_QPA_PLATFORMTHEME","generic");
     qputenv("DBUS_SESSION_BUS_ADDRESS","unix:path="+tmp.path().toUtf8()+"/absent");
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc,argv);
     if (app.arguments().value(1)=="--cancel-check" &&
             QFile::exists(app.applicationDirPath()+"/.aeolian-test"))
@@ -293,5 +356,6 @@ int main(int argc,char **argv) {
     if (!hasPop) return 10;
     if (!testSyncProgress(client, window)) return 31;
     if (!testMergeFlags(client)) return 37;
+    if (!testMailExports(window,list,body,QDir(tmp.path()))) return 38;
     return runCancelCheck(QDir(tmp.path()));
 }

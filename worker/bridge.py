@@ -83,6 +83,49 @@ def download(db, args):
             temp.unlink(missing_ok=True)
 
 
+def mail_output(db, op, args, progress):
+    import eml
+    import transport
+    text_only = args.get("textOnly") is True
+    if op == "printMail" and "path" in args:
+        if "id" in args or text_only:
+            raise Problem("请选择一封邮件或一个本地 EML 文件。")
+        raw = eml.read_file(args["path"])
+        return {"message": transport.printable_message(raw), "mode": "file"}
+
+    if not args.get("id"):
+        raise Problem("请先选择要导出或打印的邮件。")
+    message = store.get(db, args["id"])
+    target = eml.Destination(args["path"], message) if op == "exportEml" else None
+    # A failed download or missing attachment must never trigger a silent downgrade.
+    cached = bool(message["body"].strip())
+    if message["remoteId"] and message["body"] in (transport.TOO_LARGE, transport.UNREADABLE):
+        cached = False
+    if text_only and not cached:
+        raise Problem("本地没有可用的正文。")
+    try:
+        if not text_only and message["remoteId"]:
+            if progress:
+                progress("正在读取邮箱凭据…")
+            account = credentials(db, message["accountId"])
+            raw = transport.original_message(account, message["remoteId"], progress=progress)
+            mode = "original"
+        else:
+            raw = eml.local_message(message, text_only=text_only)
+            mode = "textOnly" if text_only else "reconstructed"
+        if op == "printMail":
+            return {"message": transport.printable_message(raw), "mode": mode}
+    except Exception as exc:
+        if not text_only and cached and (message["remoteId"] or message["attachments"]) and (
+                op != "printMail" or len(message["body"]) <= transport.MAX_PRINT_TEXT):
+            return {"error": friendly(exc), "canExportText": True}
+        raise
+    if progress:
+        progress("正在保存 EML 文件…")
+    target.save(raw)
+    return {"mode": mode}
+
+
 def send_progress(text):
     # Keep stdout reserved for the single JSON response.
     sys.stderr.buffer.write(('AEOLIAN ' + text + '\n').encode('utf-8'))
@@ -138,6 +181,8 @@ def dispatch(db, op, args, progress=None):
         return store.update(db, args)
     elif op == "download":
         download(db, args)
+    elif op in ("exportEml", "printMail"):
+        return mail_output(db, op, args, progress)
     elif op in ("draft", "send"):
         aid = args["accountId"]
         acc = store.account(db, aid)
@@ -149,6 +194,9 @@ def dispatch(db, op, args, progress=None):
             if progress:
                 progress("正在准备邮件…")
             args["messageId"] = transport.send(login, args, progress=progress)
+        elif args.get("attachments"):
+            import eml
+            eml.remember_attachments(args)
         try:
             return {"id":store.put_outgoing(db, acc, args, op == "send")}
         except Exception:
@@ -180,7 +228,9 @@ if __name__ == "__main__":
     else:
         try:
             payload = json.load(sys.stdin.buffer)
-            result = dispatch(store.connect(), payload["op"], payload.get("args", {}), send_progress)
+            op, args = payload["op"], payload.get("args", {})
+            db = None if op == "printMail" and "path" in args else store.connect()
+            result = dispatch(db, op, args, send_progress)
         except Exception as exc:
             result = {"error":friendly(exc)}
         sys.stdout.buffer.write(store.encode(result).encode("utf-8"))

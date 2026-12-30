@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Aeolian contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dialogs.h"
+#include "mailprint.h"
+#include <QAbstractScrollArea>
+#include <QScrollBar>
+#include <QScreen>
+#include <QProgressDialog>
 #include "client.h"
 
 #include <QApplication>
@@ -923,4 +928,215 @@ void openSettings(Client *client, QWidget *parent, bool addAccount)
 void openComposer(Client *client, QWidget *parent, const QJsonObject &source, const QString &mode)
 {
     Composer(client, parent, source, mode).exec();
+}
+
+namespace {
+class Preview final : public QAbstractScrollArea {
+    QImage paper;
+    int displayHeight = 0;
+    bool wide = false;
+
+    void positionPaper()
+    {
+        if (paper.isNull()) return;
+        const QSize available = viewport()->size() - QSize(36, 36);
+        displayHeight = wide ? paper.size().scaled(available.width(), 10000, Qt::KeepAspectRatio).height()
+                             : paper.size().scaled(available, Qt::KeepAspectRatio).height();
+        verticalScrollBar()->setRange(0, qMax(0, displayHeight - available.height()));
+        verticalScrollBar()->setPageStep(viewport()->height());
+        viewport()->update();
+    }
+
+    void resizeEvent(QResizeEvent *) override { positionPaper(); }
+    void mouseDoubleClickEvent(QMouseEvent *) override { zoom->click(); }
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(viewport());
+        const bool dark = palette().window().color().lightness() < 128;
+        p.fillRect(viewport()->rect(), dark ? QColor("#161a22") : QColor("#e8edf4"));
+        if (paper.isNull()) return;
+        const int width = qRound(displayHeight * double(paper.width()) / paper.height());
+        const QRect page((viewport()->width() - width) / 2,
+                         qMax(18, (viewport()->height() - displayHeight) / 2) - verticalScrollBar()->value(),
+                         width, displayHeight);
+        for (int r = 5; r > 0; --r)
+            p.fillRect(page.adjusted(-r, 1, r, r + 2), QColor(25, 43, 78, 7));
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        p.drawImage(page, paper);
+    }
+
+public:
+    QPushButton *zoom = button("适合宽度");
+    Preview()
+    {
+        setMinimumSize(280, 250);
+        setFrameShape(QFrame::NoFrame);
+        setAccessibleName("邮件打印预览");
+        zoom->setToolTip("双击预览可切换缩放方式");
+        connect(zoom, &QPushButton::clicked, this, [this]{
+            wide = !wide;
+            zoom->setText(wide ? "适合整页" : "适合宽度");
+            positionPaper();
+        });
+    }
+
+    void showPage(const MailPrintDocument &doc, int page)
+    {
+        paper = QImage();
+        if (doc.pageCount()) {
+            paper = QImage(doc.size(), QImage::Format_RGB32);
+            QPainter p(&paper);
+            doc.paintPage(p, page, paper.rect());
+        }
+        verticalScrollBar()->setValue(0);
+        positionPaper();
+        viewport()->update();
+    }
+};
+} // namespace
+
+bool printMailPdf(QWidget *parent, const QJsonObject &message)
+{
+    QDialog dialog(parent);
+    dialog.setObjectName("mailPrintDialog");
+    styleDialog(&dialog, "打印邮件 — 风铃邮件");
+    auto *layout = new QGridLayout(&dialog);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    auto *preview = new Preview;
+    layout->addWidget(preview, 0, 0);
+    layout->setColumnStretch(0, 1);
+    layout->setRowStretch(0, 1);
+
+    auto *controls = new QHBoxLayout;
+    controls->setContentsMargins(12, 10, 12, 10);
+    controls->setSpacing(10);
+    auto *prev = button("上一页");
+    auto *next = button("下一页");
+    auto *pageNumber = label({});
+    controls->addStretch();
+    controls->addWidget(prev);
+    controls->addWidget(pageNumber);
+    controls->addWidget(next);
+    controls->addStretch();
+    controls->addWidget(preview->zoom);
+    layout->addLayout(controls, 1, 0);
+
+    auto *side = new QVBoxLayout;
+    side->setContentsMargins(22, 24, 22, 18);
+    side->setSpacing(10);
+    side->addWidget(label("打印为 PDF", "heading"));
+    const auto mode = message["printMode"].toString();
+    side->addWidget(label(mode == "file" ? "本地 EML 文件" :
+                          mode == "textOnly" ? "纯文本副本 · 不含附件" :
+                          mode == "reconstructed" ? "从本地邮件重建的 EML" : "服务器原始 EML", "note"));
+    side->addSpacing(5);
+    side->addWidget(rule());
+    const auto addChoice = [&](const QString &title, const QStringList &values) {
+        auto *box = new Dropdown;
+        box->setAccessibleName(title);
+        box->addItems(values);
+        side->addSpacing(4);
+        side->addWidget(label(title));
+        side->addWidget(box);
+        return box;
+    };
+    auto *paper = addChoice("纸张", {"A4     210 × 297 mm", "A5     148 × 210 mm", "Letter     8.5 × 11 in"});
+    auto *direction = addChoice("方向", {"纵向", "横向"});
+    auto *points = addChoice("正文字号", {"小     10 pt", "标准     11 pt", "大     13 pt", "特大     15 pt"});
+    points->setCurrentIndex(1);
+    side->addSpacing(6);
+    const auto files = message["attachments"].toArray().size();
+    auto *fileRow = new QHBoxLayout;
+    auto *fileLabel = label(QString("包含附件清单（%1）").arg(files));
+    auto *attachments = new Switch(fileLabel->text(), files > 0);
+    fileRow->addWidget(fileLabel);
+    fileRow->addStretch();
+    fileRow->addWidget(attachments);
+    side->addLayout(fileRow);
+    fileLabel->setVisible(files > 0);
+    attachments->setVisible(files > 0);
+    auto *note = label(files ? "正文以纯文本排版。附件清单仅显示文件名和大小。" :
+                               "正文以纯文本排版，不加载远程图片。", "note");
+    note->setWordWrap(true);
+    side->addWidget(note);
+    side->addStretch();
+    auto *save = button("保存为 PDF…", "primary");
+    auto *cancel = button("取消");
+    save->setDefault(true);
+    save->setObjectName("savePdf");
+    auto *buttons = new QHBoxLayout;
+    buttons->addWidget(cancel);
+    buttons->addWidget(save, 1);
+    side->addLayout(buttons);
+    layout->addLayout(side, 0, 1, 2, 1);
+    layout->setColumnMinimumWidth(1, 270);
+
+    int page = 0;
+    std::unique_ptr<MailPrintDocument> doc;
+    auto showPage = [&](int index) {
+        const int count = doc->pageCount();
+        page = qBound(0, index, qMax(0, count - 1));
+        pageNumber->setText(count ? QString("%1 / %2").arg(page+1).arg(count) : "超过 2000 页");
+        prev->setEnabled(page > 0);
+        next->setEnabled(page+1 < count);
+        save->setEnabled(count > 0);
+        preview->showPage(*doc, page);
+    };
+    auto refresh = [&]{
+        constexpr QPageSize::PageSizeId papers[] = {QPageSize::A4, QPageSize::A5, QPageSize::Letter};
+        constexpr int sizes[] = {10, 11, 13, 15};
+        const MailPrintOptions options{papers[paper->currentIndex()], direction->currentIndex() == 1,
+                                       sizes[points->currentIndex()], attachments->isChecked()};
+        doc.reset();
+        doc = std::make_unique<MailPrintDocument>(message, options);
+        showPage(page);
+    };
+    for (auto *box : {paper, direction, points})
+        QObject::connect(box, &QComboBox::currentIndexChanged, &dialog, refresh);
+    QObject::connect(attachments, &QCheckBox::toggled, &dialog, refresh);
+    prev->setShortcut(QKeySequence(Qt::Key_PageUp));
+    next->setShortcut(QKeySequence(Qt::Key_PageDown));
+    QObject::connect(prev, &QPushButton::clicked, &dialog, [&]{ showPage(page-1); });
+    QObject::connect(next, &QPushButton::clicked, &dialog, [&]{ showPage(page+1); });
+    QObject::connect(cancel, &QPushButton::clicked, &dialog, &QDialog::reject);
+    QObject::connect(save, &QPushButton::clicked, &dialog, [&]{
+        const auto path = mailExportPath(&dialog, message, "pdf");
+        if (path.isEmpty()) return;
+        if (doc->savePdf(path)) dialog.accept();
+        else QMessageBox::warning(&dialog, "无法保存 PDF", "请检查目标文件、目录权限和可用磁盘空间。");
+    });
+    refresh();
+    dialog.resize(QSize(900, 740).boundedTo(dialog.screen()->availableSize() - QSize(50, 70)));
+    return dialog.exec() == QDialog::Accepted;
+}
+
+// Independent file printing does not start the account service or the inbox.
+int printLocalMail(QApplication &app, const QStringList &files) {
+    app.setQuitOnLastWindowClosed(false);
+    if (files.size() > 1) {
+        QMessageBox::warning(nullptr,"打印本地 EML","请一次选择一个 EML 文件。");
+        return 1;
+    }
+    const auto path = files.isEmpty() ? selectMailFile(nullptr) : QFileInfo(files.first()).absoluteFilePath();
+    if (path.isEmpty()) return 0;
+    Client client;
+    QProgressDialog progress("正在读取本地 EML…", "取消", 0, 0);
+    progress.setWindowTitle("打印邮件");
+    progress.setMinimumDuration(300);
+    progress.setValue(0);
+    QObject::connect(&progress, &QProgressDialog::canceled, &app, &QCoreApplication::quit);
+    client.request("printMail", {{"path", path}}, &progress, [&](QJsonObject result){
+        progress.reset();
+        auto message = result["message"].toObject();
+        if (message.isEmpty()) {
+            QMessageBox::warning(nullptr,"无法打印邮件",result["error"].toString("无法读取 EML 文件。"));
+            app.exit(1);
+            return;
+        }
+        message["printMode"] = "file";
+        printMailPdf(nullptr, message);
+        app.quit();
+    });
+    return app.exec();
 }

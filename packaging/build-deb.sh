@@ -30,7 +30,7 @@ Homepage: https://github.com/pbpf/aeolian-mail
 Section: mail
 Priority: optional
 Depends: libc6 (>= 2.38), libstdc++6 (>= 14), libgcc-s1, libqt6core6t64 (>= 6.8), libqt6widgets6 (>= 6.8), libqt6dbus6 (>= 6.8), libqt6gui6 (>= 6.8), libqt6svg6, qt6-qpa-plugins, python3 (>= 3.13), python3-gi, gir1.2-secret-1, ca-certificates, dbus-user-session, desktop-file-utils, hicolor-icon-theme
-Recommends: gtk-update-icon-cache, qt6-wayland, qt6-translations-l10n, fonts-noto-cjk, default-dbus-session-bus | dbus-session-bus
+Recommends: gtk-update-icon-cache, qt6-wayland, qt6-translations-l10n, fonts-wqy-microhei, fonts-noto-cjk, default-dbus-session-bus | dbus-session-bus
 Description: Aeolian native desktop email client
  IMAP, POP3 and SMTP mail with local cache, tray, desktop notifications
  and an optional systemd user service. Needs a Secret Service provider.

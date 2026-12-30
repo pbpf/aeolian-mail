@@ -52,6 +52,7 @@ class DesktopIntegrationTests(unittest.TestCase):
         self.assertEqual(self.target.read_text(), "old")
         entry = self.desktop.read_text().splitlines()
         self.assertIn('Exec="' + str(self.target).replace("%", "%%") + '"', entry)
+        self.assertIn('Exec="' + str(self.target).replace("%", "%%") + '" --print-eml', entry)
         self.assertIn("Icon=org.aeolian.Mail", entry)
         self.assertIn("StartupWMClass=aeolian", entry)
         self.assertEqual([p.read_text() for p in self.icons], ["scalable", "128x128"])

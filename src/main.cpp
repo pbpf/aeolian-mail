@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "client.h"
 #include "ipc.h"
+#include "mailprint.h"
 #include "mainwindow.h"
 #include "service.h"
 #include <QApplication>
@@ -77,7 +78,10 @@ int main(int argc,char **argv) {
     parser.addOption({"service","只启动后台收信服务和系统托盘"});
     parser.addOption({"open","打开指定邮件、settings 或 compose","id"});
     parser.addOption({"quit","退出前台和后台服务"});
+    parser.addOption({"print-eml","独立打印本地 EML 为 PDF，省略路径时选择文件"});
+    parser.addPositionalArgument("file","与 --print-eml 一起使用的本地邮件路径","[file.eml]");
     parser.process(app);
+    if (parser.isSet("print-eml")) return printLocalMail(app, parser.positionalArguments());
     auto bus=QDBusConnection::sessionBus();
     if (parser.isSet("quit")) {
         if (Ipc::registered(Ipc::service))

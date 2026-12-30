@@ -44,6 +44,8 @@ subprocess.run(["desktop-file-validate", desktop], check=True)
 app = Gio.DesktopAppInfo.new("org.aeolian.Mail.desktop")
 assert app.get_startup_wm_class() == "aeolian"
 assert app.get_string("Icon") == "org.aeolian.Mail"
+assert "PrintEml" in app.list_actions()
+assert '--appimage-extract-and-run --print-eml' in desktop.read_text()
 assert (data/"icons/hicolor/scalable/apps/org.aeolian.Mail.svg").exists()
 assert "--appimage-extract-and-run" in app.get_commandline()
 try:

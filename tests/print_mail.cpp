@@ -1,0 +1,147 @@
+// SPDX-FileCopyrightText: 2026 Aeolian contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "client.h"
+#include "mailprint.h"
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFileDialog>
+#include <QRegularExpression>
+#include <QProcess>
+#include <QPushButton>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+
+static bool checkPdf(const QString &path, int pages, const QStringList &expected, bool list)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || !file.read(6).startsWith("%PDF-")) return false;
+    if (QStandardPaths::findExecutable("pdftotext").isEmpty()) return true;
+    QProcess extract;
+    extract.start("pdftotext", {"-layout", path, "-"});
+    if (!extract.waitForFinished(5000) || extract.exitCode()) return false;
+    auto text = QString::fromUtf8(extract.readAllStandardOutput());
+    if (text.count('\f') != pages || text.contains("private") || text.contains("agenda.csv") != list)
+        return false;
+    text.remove(QRegularExpression("\\s"));
+    for (const auto &value : expected) {
+        if (!text.contains(value)) {
+            qWarning() << "PDF text missing:" << value;
+            return false;
+        }
+    }
+    return true;
+}
+
+int main(int argc, char **argv)
+{
+    QTemporaryDir home;
+    if (!home.isValid()) return 1;
+    for (const char *key : {"XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_CACHE_HOME","XDG_RUNTIME_DIR","HOME"})
+        qputenv(key,home.path().toUtf8());
+    qputenv("QT_QPA_PLATFORM","offscreen");
+    qputenv("QT_QPA_PLATFORMTHEME","generic");
+    qputenv("DBUS_SESSION_BUS_ADDRESS","unix:path="+home.path().toUtf8()+"/absent");
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QApplication app(argc,argv);
+    const bool samples = app.arguments().size() == 3;
+    const QDir output(samples ? app.arguments().at(2) : home.path());
+    QString path = samples ? app.arguments().at(1) : home.filePath("sample.eml");
+    if (!samples) {
+        QFile eml(path);
+        if (!eml.open(QIODevice::WriteOnly)) return 2;
+        eml.write("From: reader@example.test\r\nTo: editor@example.test\r\n"
+                  "Subject: Meeting\r\nContent-Type: multipart/mixed; boundary=mail\r\n\r\n"
+                  "--mail\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"
+                  "周五读书会\r\n\r\n> 已经收到\r\n--mail\r\nContent-Type: text/csv\r\n"
+                  "Content-Disposition: attachment; filename=agenda.csv\r\n\r\n"
+                  "private\r\n--mail--\r\n");
+    }
+    Client client;
+    QJsonObject message;
+    client.request("printMail", {{"path", path}}, &app, [&](QJsonObject result){
+        message = result["message"].toObject();
+        message["printMode"] = result["mode"];
+    });
+    if (!QTest::qWaitFor([&]{return !message.isEmpty();}, 5000) || message["printMode"] != "file"
+        || QFile::exists(home.filePath("aeolian/mail.sqlite3"))) return 3;
+    MailPrintDocument doc(message, {});
+    if (doc.pageCount() != 1 || doc.size().width() >= doc.size().height()) return 4;
+    const QString pdf = output.filePath("sample.pdf");
+    bool captured = false;
+    QTimer::singleShot(100, &app, [&]{
+        auto *dialog = qobject_cast<QDialog*>(app.activeModalWidget());
+        if (!dialog) return;
+        auto *save = dialog->findChild<QPushButton*>("savePdf");
+        if (!save) return dialog->reject();
+        if (samples) dialog->resize(890, 734);
+        captured = !samples || dialog->grab().save(output.filePath("print.png"));
+        QTimer::singleShot(20, dialog, [&]{
+            if (auto *picker = qobject_cast<QFileDialog*>(app.activeModalWidget())) {
+                picker->setDirectory(output);
+                picker->setFocus();
+                picker->selectFile("sample");
+                static_cast<QDialog*>(picker)->accept();
+            }
+        });
+        save->click();
+    });
+    if (!printMailPdf(nullptr, message) || !captured ||
+        !checkPdf(pdf, 1, {"周五读书会"}, true)) return 5;
+
+    message["body"] = QString("BEGIN\n") + QString("长段落夹杂 English 和中文，换行后也应保持顺序。").repeated(100)
+        + "\nhttps://example.test/" + QString(350,'a') + "\nEND";
+    message["cc"] = QString("team@example.test, ").repeated(12) + "last@example.test";
+    const MailPrintOptions options{QPageSize::Letter, true, 13, false};
+    MailPrintDocument longMail(message, options);
+    const auto full = output.filePath("pages.pdf");
+    if (longMail.pageCount() < 2 || longMail.size().width() <= longMail.size().height()
+        || !longMail.savePdf(full) || !checkPdf(full, longMail.pageCount(),
+            {"BEGIN","last@example.test",QString(350,'a'),"END"}, false)) return 6;
+    if (!QFile::link(full, home.filePath("link.pdf")) || doc.savePdf(home.filePath("link.pdf"))
+        || doc.savePdf(home.path()) || doc.savePdf(home.filePath("missing/dir.pdf"))) return 7;
+    bool changed = false;
+    QTimer::singleShot(10, &app, [&]{
+        auto *dialog = qobject_cast<QDialog*>(app.activeModalWidget());
+        if (!dialog) return;
+        for (auto *box : dialog->findChildren<QComboBox*>()) box->setCurrentIndex(box->count()-1);
+        for (auto *check : dialog->findChildren<QCheckBox*>()) check->click();
+        for (auto *button : dialog->findChildren<QPushButton*>()) {
+            if (button->text()=="下一页" && button->isEnabled()) {
+                button->click();
+                changed = true;
+            }
+        }
+        dialog->reject();
+    });
+    if (printMailPdf(nullptr, message) || !changed) return 8;
+
+    // A pasted encoded block should not require a fresh search for the next
+    // word boundary on every line. The CTest time limit guards this case.
+    const MailPrintDocument block({{"body", QString(1024 * 1024, 'A')}}, {});
+    if (block.pageCount() < 2) return 10;
+
+    // Exercise both standalone startup modes without D-Bus or an account.
+    int previews = 0;
+    QTimer inspect;
+    QObject::connect(&inspect, &QTimer::timeout, &app, [&]{
+        auto *dialog = qobject_cast<QDialog*>(app.activeModalWidget());
+        if (!dialog) return;
+        if (dialog->objectName()=="openEmlDialog") {
+            auto *picker = qobject_cast<QFileDialog*>(dialog);
+            picker->setDirectory(QFileInfo(path).dir());
+            picker->setFocus();
+            picker->selectFile(QFileInfo(path).fileName());
+            dialog->accept();
+        } else if (dialog->objectName()=="mailPrintDialog") {
+            ++previews;
+            dialog->reject();
+        }
+    });
+    inspect.start(20);
+    if (printLocalMail(app, {path}) || printLocalMail(app, {}) || previews != 2 ||
+        QFile::exists(home.filePath("aeolian/mail.sqlite3"))) return 9;
+    return 0;
+}

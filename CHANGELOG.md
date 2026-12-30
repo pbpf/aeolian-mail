@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: CC-BY-SA-4.0 -->
 # 更新记录
 
+## 0.1.5
+
+- 在阅读窗按 Ctrl+Shift+S 导出 EML。IMAP 和 POP3 邮件取回原件，草稿和已发送邮件使用本地内容及原附件重建。取不到完整邮件时，可确认改用纯文本副本。
+- 按 Ctrl+P 自动取得当前邮件的 EML 并预览 PDF。可选 A4、A5 或 Letter 纸张，调整方向、字号及附件清单。长邮件自动分页，续页保留主题和页码。
+- 按 Ctrl+O 打印本地 EML，或从桌面快捷操作、`aeolian --print-eml [文件.eml]` 独立启动，不需要邮箱账户。
+
 ## 0.1.4 · 首个公开发布版本
 
 风铃邮件（Aeolian）首次面向 Linux 桌面用户发布，提供 [DEB 和 AppImage 预编译包](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4)。

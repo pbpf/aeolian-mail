@@ -3,6 +3,7 @@
 #include "mainwindow.h"
 #include "client.h"
 #include "dialogs.h"
+#include "mailprint.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -18,6 +19,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QKeyEvent>
 #include <QSet>
@@ -81,6 +83,8 @@ QIcon glyph(const QByteArray &type, const QColor &color, bool filled = false)
         {"error", "M12 8v5m0 3v.2M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0"},
         {"read", "M3 9l9-7 9 7v10q0 2-2 2H5q-2 0-2-2V9l9 6 9-6"},
         {"download", "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"},
+        {"export", "M10 4H5q-2 0-2 2v13q0 2 2 2h13q2 0 2-2v-5 M10 14L21 3m-7 0h7v7"},
+        {"print", "M6 8V3h12v5 M6 17H4q-2 0-2-2v-5q0-2 2-2h16q2 0 2 2v5q0 2-2 2h-2 M6 14h12v7H6z M17 11h1"},
         {"compact", "M5 5h14M5 10h14M5 15h14M5 20h14"},
         {"comfy", "M5 5h14M5 12h14M5 19h14"},
         {"add", "M4 12h16M12 4v16"},
@@ -385,6 +389,39 @@ void elide(QLabel *l, const QString &text)
     l->setAccessibleName(text);
 }
 
+bool confirmCopy(QWidget *parent, const QString &title, const QString &question,
+                 const QString &detail, const QString &action)
+{
+    QMessageBox box(QMessageBox::Question, title, {}, QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setText(question);
+    box.setInformativeText(detail);
+    auto *yes = box.addButton(action, QMessageBox::AcceptRole);
+    box.setDefaultButton(box.addButton("取消", QMessageBox::RejectRole));
+    box.exec();
+    return box.clickedButton() == yes;
+}
+
+bool confirmAttachments(QWidget *parent, const QJsonObject &source, bool printing)
+{
+    if (!source["remoteId"].toString().isEmpty() || source["attachments"].toArray().isEmpty())
+        return true;
+    return confirmCopy(parent, printing ? "打印为 PDF" : "导出 EML", "使用本机当前的附件重建邮件？",
+                       "附件将从磁盘重新读取，内容可能与写信时不同。", printing ? "继续打印" : "继续导出");
+}
+
+// A network request can finish while the user is editing a draft or choosing a file.
+// Wait for the reader to be available. Closing it drops the continuation.
+void whenReaderReady(QWidget *parent, const std::function<void()> &show)
+{
+    if (!parent->isVisible() || qApp->property("closingAll").toBool()) return;
+    if (QApplication::activeModalWidget()) {
+        QTimer::singleShot(250, parent, [parent, show]{ whenReaderReady(parent, show); });
+        return;
+    }
+    show();
+}
+
 } // namespace
 
 struct MainWindow::Ui {
@@ -410,6 +447,7 @@ struct MainWindow::Ui {
     QLabel *subject, *avatar, *sender, *recipient, *sentAt;
     QPushButton *sync, *add, *status, *prev, *next, *back, *closeError, *setup, *density;
     QPushButton *archive, *trash, *star, *read, *reply, *forward, *file;
+    QPushButton *exportEml, *printPdf, *printLocalEml;
     RailButton *write;
     QHash<QString, RailButton *> folderButtons;
     QTimer *searchDelay;
@@ -445,6 +483,9 @@ struct MainWindow::Ui {
     void paintMessage(bool resetBody);
     void update(QJsonObject args);
     void saveFile(int index);
+    void requestOutput(const QString &op, const QJsonObject &args, Client::Result done);
+    void saveEml(const QString &id, const QString &path, bool textOnly = false);
+    void preparePrint(const QJsonObject &args, const QJsonArray &protectedAttachments = {});
     void fileMenu();
     void syncNow();
 
@@ -498,6 +539,14 @@ void MainWindow::Ui::build()
     account->setMaximumWidth(260);
     account->setFixedHeight(34);
     top->addWidget(account, 2);
+    top->addSpacing(6);
+    printLocalEml = button("打印本地 EML…", "打开本地 EML 文件并打印为 PDF  Ctrl+O", "printLocalEml");
+    click(printLocalEml, [this]{
+        const auto path = selectMailFile(w);
+        if (!path.isEmpty())
+            preparePrint({{"path", path}});
+    });
+    top->addWidget(printLocalEml);
     setup = button("设置", "邮箱与后台设置");
     click(setup, [this]{ w->showSettings(); });
     top->addWidget(setup);
@@ -680,6 +729,9 @@ void MainWindow::Ui::build()
     shortcut(QKeySequence("Ctrl+Q"), [this]{ client->quitAll(); });
     shortcut(QKeySequence::New, [this]{ w->composeMail(); });
     shortcut(QKeySequence("Ctrl+R"), [this]{ if (reply->isVisible()) reply->click(); });
+    shortcut(QKeySequence("Ctrl+O"), [this]{ printLocalEml->click(); });
+    shortcut(QKeySequence("Ctrl+P"), [this]{ if (printPdf->isVisible()) printPdf->click(); });
+    shortcut(QKeySequence("Ctrl+Shift+S"), [this]{ if (exportEml->isVisible()) exportEml->click(); });
     shortcut(QKeySequence("F5"), [this]{ syncNow(); });
     shortcut(QKeySequence(Qt::Key_Escape), [this]{
         if (!checkedIds.isEmpty() || fetchingIds) {
@@ -715,11 +767,15 @@ void MainWindow::Ui::buildReader()
     back = button({}, "返回列表  Esc");
     archive = button("归档", "在本地归档");
     trash = button("删除", "移到本地已删除文件夹");
+    exportEml = button("导出 EML", "导出为 EML  Ctrl+Shift+S", "exportEml");
+    printPdf = button("打印", "打印为 PDF  Ctrl+P", "printPdf");
     star = button({}, "添加星标", "toggleStar");
     read = button({}, "标为未读", "toggleRead");
     line->addWidget(back);
     line->addWidget(archive);
     line->addWidget(trash);
+    line->addWidget(exportEml);
+    line->addWidget(printPdf);
     line->addStretch();
     line->addWidget(read);
     line->addWidget(star);
@@ -803,6 +859,26 @@ void MainWindow::Ui::buildReader()
     click(back, [this]{ reading = false; adapt(); list->setFocus(); });
     click(archive, [this]{ update({{"folder", message["folder"] == "archive" ? "inbox" : "archive"}}); });
     click(trash, [this]{ update({{"folder", message["folder"] == "trash" ? "restore" : "trash"}}); });
+    click(printPdf, [this]{
+        const auto source = message;
+        if (selectedId.isEmpty() || source["id"] != selectedId || !confirmAttachments(w, source, true))
+            return;
+        // The parsed EML has no local paths. Keep them only for the PDF overwrite check.
+        QJsonArray protectedAttachments;
+        if (source["remoteId"].toString().isEmpty()) {
+            for (const auto &item : source["attachments"].toArray())
+                protectedAttachments.append(QJsonObject{{"path", item.toObject().value("path")}});
+        }
+        preparePrint({{"id", source["id"]}}, protectedAttachments);
+    });
+    click(exportEml, [this]{
+        const auto source = message;
+        if (selectedId.isEmpty() || source["id"] != selectedId || !confirmAttachments(w, source, false))
+            return;
+        const auto path = mailExportPath(w, source, "eml");
+        if (!path.isEmpty())
+            saveEml(source["id"].toString(), path);
+    });
     click(star, [this]{ update({{"starred", !message["starred"].toBool()}}); });
     click(read, [this]{ update({{"unread", !message["unread"].toBool()}}); });
     click(reply, [this]{
@@ -881,8 +957,11 @@ void MainWindow::Ui::theme()
     density->setIcon(glyph(compact ? "comfy" : "compact", c.sub));
     density->setToolTip(compact ? "显示摘要" : "紧凑列表");
     setup->setIcon(glyph("settings", c.sub));
+    printLocalEml->setIcon(glyph("draft", c.sub));
     add->setIcon(glyph("add", Qt::white));
     back->setIcon(glyph("back", c.sub));
+    exportEml->setIcon(glyph("export", c.sub));
+    printPdf->setIcon(glyph("print", c.sub));
     prev->setIcon(glyph("back", c.sub));
     next->setIcon(glyph("next", c.sub));
     forward->setIcon(glyph("forward", c.ink));
@@ -912,11 +991,15 @@ void MainWindow::Ui::adapt()
     search->setVisible(!firstRun);
     account->setVisible(!firstRun);
     setup->setVisible(firstRun);
+    printLocalEml->setText(narrow && !firstRun ? "打印 EML" : "打印本地 EML…");
     sidebar->setVisible(!firstRun && (!single || !showDetail));
     column->setVisible(!firstRun && (!single || !showDetail));
     reader->setVisible(!single || showDetail);
     back->setVisible(single && !accounts.isEmpty());
     tools->setVisible(!message.isEmpty() || (single && !accounts.isEmpty()));
+    const int readerWidth = single ? width : width - navWidth - column->width();
+    exportEml->setText(readerWidth < 480 ? "" : "导出 EML");
+    printPdf->setText(readerWidth < 480 ? "" : "打印");
     int margin = width < 860 ? 17 : qBound(22, width/39, 32);
     content->setContentsMargins(margin,20,margin,22);
     updateStatus();
@@ -1362,7 +1445,7 @@ void MainWindow::Ui::paintMessage(bool resetBody)
     bool starred = m["starred"].toBool();
     bool unread = m["unread"].toBool();
     archive->setVisible(!draft && !restoring && m["folder"] != "sent");
-    archive->setText(archived ? "移回收件箱" : "归档");
+    archive->setText(archived ? (w->width() < 850 ? "移回" : "移回收件箱") : "归档");
     archive->setToolTip(archived ? "移回本地收件箱" : "在本地归档");
     archive->setIcon(glyph(archived ? "restore" : "archive", c.sub));
     trash->setText(restoring ? "恢复" : "删除");
@@ -1497,6 +1580,77 @@ void MainWindow::Ui::saveFile(int index)
         file->setEnabled(true);
         const auto error = result["error"].toString();
         report(error.isEmpty() ? "附件已保存到 " + path : error, !error.isEmpty());
+    });
+}
+
+void MainWindow::Ui::requestOutput(const QString &op, const QJsonObject &args, Client::Result done)
+{
+    const auto prefix = op == "printMail" ? QStringLiteral("打印邮件 · ") : QStringLiteral("导出 EML · ");
+    report(prefix + (args.contains("id") ? "正在准备邮件…" : "正在读取本地 EML…"), false);
+    client->request(op, args, w, [this, prefix, done](QJsonObject result) {
+        whenReaderReady(w, [this, prefix, done, result]{
+            if (errorText.startsWith(prefix)) report({});
+            done(result);
+        });
+    }, [this, prefix](const QString &text){
+        // Don't overwrite a newer notice or reopen a dismissed progress banner.
+        if (errorText.startsWith(prefix)) report(prefix + text, false);
+    });
+}
+
+void MainWindow::Ui::saveEml(const QString &id, const QString &path, bool textOnly)
+{
+    exportEml->setEnabled(false);
+    requestOutput("exportEml", {{"id", id}, {"path", path}, {"textOnly", textOnly}},
+                  [this, id, path, textOnly](const QJsonObject &result) {
+        exportEml->setEnabled(true);
+        const auto error = result["error"].toString();
+        if (!error.isEmpty()) {
+            report("EML 导出失败，" + error);
+            if (!textOnly && result["canExportText"].toBool()
+                && confirmCopy(w, "导出 EML", "改为导出纯文本副本？",
+                    error + "\n\n仅保存本地缓存的邮件信息和正文，不含附件和原始邮件头。"
+                            "\n将保存到 " + path + "，如有同名文件将覆盖。", "导出纯文本副本"))
+                saveEml(id, path, true);
+            return;
+        }
+        const auto mode = result["mode"].toString();
+        if (mode == "original")
+            report("已导出原始邮件到 " + path, false);
+        else if (mode == "reconstructed")
+            report("已导出重建的邮件到 " + path, false);
+        else if (mode == "textOnly")
+            report("已导出纯文本副本（不含附件和原始邮件头）到 " + path, false);
+        else
+            report("无法确认 EML 导出结果，请检查 " + path);
+    });
+}
+
+void MainWindow::Ui::preparePrint(const QJsonObject &args, const QJsonArray &protectedAttachments)
+{
+    printPdf->setEnabled(false);
+    printLocalEml->setEnabled(false);
+    requestOutput("printMail", args, [this, args, protectedAttachments](const QJsonObject &result) {
+        printPdf->setEnabled(true);
+        printLocalEml->setEnabled(true);
+        const auto error = result["error"].toString();
+        if (!error.isEmpty()) {
+            report("无法打印邮件，" + error);
+            if (args.contains("id") && !args["textOnly"].toBool() && result["canExportText"].toBool()
+                && confirmCopy(w, "打印为 PDF", "改为打印纯文本副本？",
+                    error + "\n\n仅使用本地缓存的邮件信息和正文，不含附件和原始邮件头。", "打印纯文本副本"))
+                preparePrint({{"id", args["id"]}, {"textOnly", true}}, protectedAttachments);
+            return;
+        }
+        auto source = result["message"].toObject();
+        if (source.isEmpty()) {
+            report("无法读取要打印的邮件。");
+            return;
+        }
+        source["printMode"] = result["mode"];
+        source["protectedAttachments"] = protectedAttachments;
+        if (printMailPdf(w, source))
+            report("邮件已保存为 PDF", false);
     });
 }
 

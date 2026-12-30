@@ -22,6 +22,7 @@ ctest --test-dir build --output-on-failure
 - `src/` 是 Qt 6 和 C++20 实现的窗口、托盘和后台服务。界面交互测试见 `tests/ui_smoke.cpp`。
 - `worker/` 用 Python 3.13 实现邮件协议、本地缓存和凭据访问。修改后重新构建，让构建目录中的副本同步更新。协议测试可参考 `tests/test_flag_wire.py` 中的模拟服务器。
 - `packaging/` 包含 DEB 和 AppImage 的打包脚本与桌面入口。
+- `tests/test_eml.py` 检查原件获取与离线解析，`tests/print_mail.cpp` 检查预览、保存和独立启动。装有 `poppler-utils` 时还会检查 PDF 的页数和正文。
 
 现有测试使用临时数据和模拟邮箱，无需真实账号。请通过 CTest 运行桌面测试，它会为 `tests/desktop.py` 建立独立的 D-Bus 会话。系统缺少 GNOME Keyring 时，密钥环测试可能跳过。
 

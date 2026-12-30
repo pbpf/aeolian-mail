@@ -6,8 +6,10 @@ Use error_text(exc) instead of exposing server responses to the user.
 from __future__ import annotations
 
 import base64
+import hashlib
 import imaplib
 import mimetypes
+import os
 import poplib
 import quopri
 import re
@@ -38,10 +40,14 @@ MAX_RAW = 32 * 1024 * 1024
 MAX_SEND = 20 * 1024 * 1024
 MAX_TEXT = 512 * 1024
 MAX_TEXT_WIRE = 3 * 1024 * 1024
+MAX_PRINT_TEXT = 2 * 1024 * 1024
 MAX_INDEX = 300_000
 
+TOO_LARGE = '此邮件超过 32 MiB 下载限制，请在网页版邮箱中查看。'
+UNREADABLE = '邮件格式异常，无法显示正文，请在网页版邮箱中查看。'
+
 # RFC 2971. Never derive this string from account information or machine data.
-IMAP_ID = '("name" "Aeolian" "version" "0.1.4" "vendor" "Aeolian Project")'
+IMAP_ID = '("name" "Aeolian" "version" "0.1.5" "vendor" "Aeolian Project")'
 
 
 class _MailError(Exception):
@@ -446,20 +452,27 @@ class _TextHTML(HTMLParser):
     skip = {'style', 'script', 'head', 'svg', 'iframe', 'object', 'noscript', 'template'}
     blocks = {'div', 'p', 'br', 'tr', 'li', 'hr', 'h1', 'h2', 'h3', 'h4', 'blockquote'}
 
-    def __init__(self):
+    def __init__(self, *, for_print=False):
         super().__init__()
         self.hidden = []
         self.parts = []
         self.link = ''
+        self.for_print = for_print
+        self.preformatted = False
 
     def handle_starttag(self, tag, attrs):
         if tag in self.skip:
             self.hidden.append(tag)
+        elif not self.hidden and self.for_print and tag == 'pre':
+            self.preformatted = True
+            self.parts.append('\n')
         elif not self.hidden and tag == 'a':
             url = dict(attrs).get('href') or ''
             self.link = url if re.fullmatch(r'https?://[^\s]{1,2048}', url, re.I) else ''
         elif not self.hidden and tag in self.blocks:
             self.parts.append('\n')
+            if self.for_print and tag == 'li':
+                self.parts.append('•  ')
 
     def handle_endtag(self, tag):
         if self.hidden:
@@ -471,31 +484,43 @@ class _TextHTML(HTMLParser):
             self.link = ''
         elif tag in self.blocks:
             self.parts.append('\n')
+        elif self.for_print and tag == 'pre':
+            self.preformatted = False
+            self.parts.append('\n')
         elif tag in ('td', 'th'):
-            self.parts.append(' ')
+            self.parts.append('\t' if self.for_print else ' ')
 
     def handle_data(self, data):
         if not self.hidden:
+            if self.for_print and not self.preformatted:
+                data = re.sub(r'[ \t\r\n]+', ' ', data)
             self.parts.append(data)
 
 
-def _text(data: bytes, charset, kind: str, clipped=False) -> str:
-    text = _decode(data[:MAX_TEXT_WIRE], charset)
+def _text(data: bytes, charset, kind: str, clipped=False, *, for_print=False) -> str:
+    text = _decode(data if for_print else data[:MAX_TEXT_WIRE], charset)
     if kind == 'text/html':
-        html = _TextHTML()
+        html = _TextHTML(for_print=for_print)
         try:
             html.feed(text)
             html.close()
         except (ValueError, AssertionError):
-            pass
+            if for_print:
+                raise _MailError('无法完整解析邮件的 HTML 正文。') from None
         text = '\n'.join(line.strip() for line in ''.join(html.parts).splitlines() if line.strip())
-    text = text.replace('\x00', '').replace('\r\n', '\n').strip()
+    text = text.replace('\x00', '').replace('\r\n', '\n')
+    if for_print:
+        text = text.strip('\n')
+        if len(text) > MAX_PRINT_TEXT:
+            raise _MailError('邮件正文超过 2,097,152 个字符，无法完整打印。')
+        return text
+    text = text.strip()
     if clipped or len(data) > MAX_TEXT_WIRE or len(text) > MAX_TEXT:
         return text[:MAX_TEXT] + '\n\n[正文过长，显示内容已截断。]'
     return text
 
 
-def _metadata(headers: Message, remote_id: str, flags=()) -> dict:
+def _metadata(headers: Message, remote_id: str, flags=(), *, for_print=False) -> dict:
     # compat32 converts unencoded UTF-8 headers into replacement characters
     # on normal lookup. Decode original octets first for SMTPUTF8 messages.
     raw = {}
@@ -520,7 +545,7 @@ def _metadata(headers: Message, remote_id: str, flags=()) -> dict:
             date = date.replace(tzinfo=timezone.utc)
         stamp = int(date.timestamp())
     except (ValueError, OverflowError, TypeError, OSError):
-        stamp = int(time.time())
+        stamp = 0 if for_print else int(time.time())
     flags = {x.lower() for x in flags}
     return {'remoteId': remote_id, 'sender': display or address or author or '未知发件人',
             'senderEmail': address, 'recipients': fields('To'), 'cc': fields('Cc'),
@@ -537,11 +562,15 @@ def _parts(m: Message):
         yield m
 
 
-def _mime(raw: bytes, remote_id: str, flags=(), index=None):
+def _mime(raw: bytes, remote_id: str, flags=(), index=None, *, for_print=False):
     if len(raw) > MAX_RAW:
         raise _MailError('邮件超过 32 MiB 下载限制。')
-    msg = BytesParser(policy=policy.compat32).parsebytes(raw)
-    out = _metadata(msg, remote_id, flags)
+    rules = policy.compat32.clone(raise_on_defect=True) if for_print else policy.compat32
+    msg = BytesParser(policy=rules).parsebytes(raw)
+    if for_print and not any(k in msg for k in ('From', 'To', 'Cc', 'Subject', 'Date',
+                                                'Message-ID', 'Content-Type', 'MIME-Version')):
+        raise _MailError('未找到有效的 EML 邮件头。')
+    out = _metadata(msg, remote_id, flags, for_print=for_print)
     choices = {}
     for part in _parts(msg):
         typ = part.get_content_type()
@@ -560,11 +589,26 @@ def _mime(raw: bytes, remote_id: str, flags=(), index=None):
         out['attachments'].append({'name': _name(filename, i), 'size': len(data)})
     if index is not None:
         raise _MailError('找不到该附件，请重新同步邮件。')
-    part = choices.get('text/plain') if 'text/plain' in choices else choices.get('text/html')
-    if part is not None:
+    for kind in ('text/plain', 'text/html'):
+        part = choices.get(kind)
+        if part is None:
+            continue
         out['body'] = _text(part.get_payload(decode=True) or b'', part.get_content_charset(),
-                            part.get_content_type())
+                            part.get_content_type(), for_print=for_print)
+        if not for_print or out['body'].strip():
+            break
     return out
+
+
+def printable_message(raw: bytes) -> dict:
+    """Print only plain text and attachment metadata. Keep cache state private."""
+    try:
+        message = _mime(raw, '', for_print=True)
+    except (MessageError, ValueError, TypeError, LookupError, RecursionError,
+            AssertionError, IndexError, AttributeError):
+        raise _MailError('EML 邮件格式无效或内容不完整，无法打印。') from None
+    return {key: message[key] for key in ('subject', 'sender', 'senderEmail', 'recipients',
+                                          'cc', 'timestamp', 'body', 'attachments')}
 
 
 def _pop_index(c):
@@ -661,7 +705,7 @@ def _pop_receive(c, known, emit, limit, progress=None):
 
 def _oversized(header, rid, flags=()):
     m = _metadata(BytesHeaderParser().parsebytes(header), rid, flags)
-    m['body'] = '此邮件超过 32 MiB 下载限制，请在网页版邮箱中查看。'
+    m['body'] = TOO_LARGE
     return m
 
 
@@ -672,7 +716,7 @@ def _parse_raw(raw, rid, flags=()):
         # A single malformed MIME tree must not permanently block the mailbox.
         head = raw.partition(b'\r\n\r\n')[0][:128 * 1024]
         m = _metadata(BytesHeaderParser().parsebytes(head), rid, flags)
-        m['body'] = '邮件格式异常，无法显示正文，请在网页版邮箱中查看。'
+        m['body'] = UNREADABLE
         return m
 
 
@@ -1019,16 +1063,54 @@ def receive(account: dict, known: set[str], emit: Callable[[dict], None], limit=
         return _imap_receive(c, known, emit, limit)
 
 
+def _pop_original(c, remote_id):
+    for number, rid in _pop_index(c).items():
+        if rid == remote_id:
+            # poplib already removed dot-stuffing and the line terminators.
+            lines = c.retr(number)[1]
+            if not lines:
+                raise _MailError('服务器没有返回邮件原文。')
+            raw = b'\r\n'.join(lines) + b'\r\n'
+            if len(raw) > MAX_RAW:
+                raise _MailError('邮件超过 32 MiB 下载限制。')
+            return raw
+    raise _MailError('原始邮件已不在服务器收件箱中。')
+
+
+def original_message(account: dict, remote_id: str, *, progress=None) -> bytes:
+    """Retrieve unparsed MIME. The IMAP session uses EXAMINE throughout."""
+    with _incoming(account, progress=progress) as c:
+        if progress:
+            progress('正在下载原始邮件…')
+        if account['protocol'] == 'pop3':
+            return _pop_original(c, remote_id)
+        match = re.fullmatch(r'imap:([1-9][0-9]{0,9}):([1-9][0-9]{0,9})', remote_id)
+        if not match or int(match[2]) >= 2**32:
+            raise _MailError('无法识别原始邮件的 IMAP 编号。')
+        validity, uid = map(int, match.groups())
+        if 'UIDNOTSTICKY' in c.untagged_responses or _validity(c) != validity:
+            raise _MailError('收件箱编号已改变或不稳定，无法确认原始邮件。')
+        # _LiteralLimit bounds the response before imaplib allocates the body.
+        row = _fetch(c, [uid], 'UID RFC822.SIZE BODY.PEEK[]').get(uid)
+        if not row:
+            raise _MailError('原始邮件已不在服务器收件箱中。')
+        if _validity(c) != validity or 'UIDNOTSTICKY' in c.untagged_responses:
+            raise _MailError('下载期间收件箱编号已改变，无法确认原始邮件。')
+        raw = row.get(b'BODY[]')
+        if not isinstance(raw, bytes) or not raw or row.get(b'RFC822.SIZE') != str(len(raw)).encode():
+            raise _MailError('服务器返回的邮件原文不完整。')
+        if len(raw) > MAX_RAW:
+            raise _MailError('邮件超过 32 MiB 下载限制。')
+        return raw
+
+
 def attachment(account: dict, remoteId: str, index: int) -> bytes:
     """Resolve a stable UID again rather than trusting a stale sequence number."""
     if not isinstance(index, int) or index < 0:
         raise _MailError('附件序号无效。')
     with _incoming(account) as c:
         if account['protocol'] == 'pop3':
-            for n, rid in _pop_index(c).items():
-                if rid == remoteId:
-                    raw = b'\r\n'.join(c.retr(n)[1]) + b'\r\n'
-                    return _mime(raw, rid, index=index)
+            return _mime(_pop_original(c, remoteId), remoteId, index=index)
         else:
             fields = remoteId.split(':')
             if len(fields) == 3 and fields[:2] == ['imap', str(_validity(c))]:
@@ -1121,6 +1203,47 @@ def _addresses(value: str):
     return addresses
 
 
+def add_attachments(msg, message, *, reconstruct=False):
+    """Use the same names, types and limits for SMTP and local EML copies."""
+    remaining = MAX_SEND
+    for i, spec in enumerate(message.get('attachments', [])):
+        path = Path(spec.get('path') or '')
+        try:
+            if not path.is_file() or (reconstruct and not path.is_absolute()):
+                raise FileNotFoundError()
+            if path.stat().st_size > remaining:
+                raise _MailError('附件合计不能超过 20 MiB。')
+            with path.open('rb') as f:
+                before = os.fstat(f.fileno())
+                payload = f.read(remaining + 1)
+                after = os.fstat(f.fileno())
+        except OSError:
+            raise _MailError('无法读取原附件，请检查文件和访问权限。') from None
+        remaining -= len(payload)
+        if remaining < 0:
+            raise _MailError('附件合计不能超过 20 MiB。')
+        if before.st_mtime_ns != after.st_mtime_ns or len(payload) != after.st_size:
+            raise _MailError('读取期间附件已变化，请重试。')
+        digest = hashlib.sha256(payload).hexdigest()
+        if reconstruct:
+            if 'sha256' in spec:
+                unchanged = digest == spec['sha256']
+            elif 'mtimeNs' in spec:
+                unchanged = after.st_mtime_ns == spec['mtimeNs']
+            else:
+                # Older records only kept the size and a second-resolution date.
+                unchanged = int(after.st_mtime) <= message['timestamp']
+            if not unchanged or len(payload) != spec.get('size'):
+                raise _MailError('原附件已变化，无法重建完整邮件。')
+        else:
+            # The sent copy stores a fingerprint of the exact bytes submitted.
+            spec.update(size=len(payload), sha256=digest)
+        name = _name(spec.get('name') or path.name, i)
+        typ = mimetypes.guess_file_type(name)[0] or 'application/octet-stream'
+        major, minor = typ.split('/', 1)
+        msg.add_attachment(payload, maintype=major, subtype=minor, filename=name)
+
+
 def send(account: dict, message: dict, *, progress=None) -> str:
     sender = _addresses(account['email'])
     to = _addresses(message.get('recipients', ''))
@@ -1143,25 +1266,7 @@ def send(account: dict, message: dict, *, progress=None) -> str:
         msg['In-Reply-To'] = reply
         msg['References'] = reply
     msg.set_content(message.get('body', ''), cte='quoted-printable')
-    remaining = MAX_SEND
-    for i, spec in enumerate(message.get('attachments', [])):
-        path = Path(spec['path'])
-        try:
-            if not path.is_file():
-                raise FileNotFoundError()
-            if path.stat().st_size > remaining:
-                raise _MailError('发信附件合计不能超过 20 MiB。')
-            with path.open('rb') as f:
-                payload = f.read(remaining + 1)
-        except OSError:
-            raise _MailError('无法读取附件，请检查文件和访问权限。') from None
-        remaining -= len(payload)
-        if remaining < 0:
-            raise _MailError('发信附件合计不能超过 20 MiB。')
-        name = _name(spec.get('name') or path.name, i)
-        typ = mimetypes.guess_file_type(name)[0] or 'application/octet-stream'
-        major, minor = typ.split('/', 1)
-        msg.add_attachment(payload, maintype=major, subtype=minor, filename=name)
+    add_attachments(msg, message)
     recipients = list(dict.fromkeys(x.addr_spec for x in to + cc))
     with _smtp(account, progress=progress) as c:
         if progress:

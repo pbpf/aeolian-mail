@@ -85,8 +85,9 @@ def integrate(mode, appdir, source, home, data):
     cmd = executable(target)
     if os.getenv("APPIMAGE_EXTRACT_AND_RUN") == "1":
         cmd += " --appimage-extract-and-run"
-    entry = template.read_text().replace("Exec=aeolian\n", "Exec=" + cmd + "\n")
-    entry += MARKER + version + "\n"
+    entry = template.read_text().replace("Exec=aeolian", "Exec=" + cmd)
+    # Keep the installation marker in the main group, above any desktop actions.
+    entry = entry.replace("[Desktop Entry]\n", "[Desktop Entry]\n" + MARKER + version + "\n", 1)
     for src, dest in icons:
         if dest.is_symlink() or (dest.exists() and not managed and dest.read_bytes() != src.read_bytes()):
             raise ValueError("已有自定义图标，未覆盖")

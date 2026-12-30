@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Exercise IMAP UID flag commands against isolated, scripted local sockets."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 import socket
 import sys
@@ -76,6 +76,16 @@ class FlagWireTests(unittest.TestCase):
         with self.session((b'UID FETCH 4 (UID FLAGS)',
                            b'* 1 FETCH (UID 4 FLAGS ())\r\n% OK done\r\n')) as c:
             self.assertEqual(t.fetch_flags(c, 19, [4]), {4: (True, False)})
+            self.assertTrue(c.is_readonly)
+
+    def test_original_literal_in_readonly_session(self):
+        raw = b"Subject: demo\r\n\r\nBody\r\n"
+        size = str(len(raw)).encode()
+        with self.session((b'UID FETCH 4 (UID RFC822.SIZE BODY.PEEK[])',
+                           b'* 1 FETCH (UID 4 RFC822.SIZE ' + size + b' BODY[] {' +
+                           size + b'}\r\n' + raw + b')\r\n% OK done\r\n')) as c:
+            with patch.object(t, '_incoming', return_value=nullcontext(c)):
+                self.assertEqual(t.original_message({'protocol':'imap'}, 'imap:19:4'), raw)
             self.assertTrue(c.is_readonly)
 
     def test_no_store_when_selection_unusable(self):
