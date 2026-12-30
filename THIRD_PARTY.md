@@ -10,9 +10,9 @@ Aeolian 的应用代码、测试和打包脚本位于[上游仓库](https://gith
 | PyGObject、GObject Introspection、libsecret | 对接桌面 Secret Service | [PyGObject](https://pygobject.gnome.org/)、[GObject Introspection](https://gi.readthedocs.io/)、[libsecret](https://gnome.pages.gitlab.gnome.org/libsecret/)，以各软件包的版权文件为准 |
 | AppImage type2-runtime | 在 Linux 上装载或解压 AppImage | [本版运行时源码](https://github.com/AppImage/type2-runtime/tree/fedfad51acc2860b2916a1eef32ba4a500ff31ef)及其构建依赖 |
 
-## 获取 0.1.4 的对应源码
+## 获取对应版本的源码
 
-[0.1.4 发布页](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4) 的 Source code 包含客户端源码、构建与打包脚本。AppImage 使用的 Debian 源包、运行时源码和构建说明另附在同一发布页。重新构建客户端可参照 [README](README.md#从源码构建)。
+[0.1.6 发布页](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.6) 和 [0.1.4 发布页](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4) 均提供对应版本的客户端源码、构建与打包脚本。每个发布页也附有该版 AppImage 使用的 Debian 源包、运行时源码及构建说明。重新构建客户端可参照 [README](README.md#从源码构建)。
 
 ## 分发前检查
 

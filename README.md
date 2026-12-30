@@ -3,28 +3,29 @@
 
 轻量的 Linux 桌面邮件客户端。把多个邮箱放进同一个收件箱，关掉窗口后仍可收信，通过系统托盘和桌面通知处理新邮件。
 
-**[首个公开版本 0.1.4](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4)** · Debian 13 amd64 / KDE Plasma · [从源码构建](#从源码构建) · [参与开发](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
+**[下载最新版本 0.1.6](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.6)** · Debian 13 amd64 / KDE Plasma · [从源码构建](#从源码构建) · [参与开发](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
 
 ![收件箱中的虚构示例邮件，左侧切换邮箱文件夹，中间筛选未读，右侧阅读正文和保存附件](docs/inbox.png)
 
-- **收发邮件**　IMAP 支持 IDLE 和已读、星标双向同步。POP3 支持定时收取，SMTP 支持发送正文与附件。
+- **高效同步**　IMAP 批量获取新邮件，并在服务器支持 IDLE 时复用连接、及时收信。POP3 支持定时收取，服务器支持 PIPELINING 时可批量请求小邮件，减少网络往返。
+- **收发邮件**　IMAP 双向同步已读和星标，SMTP 支持发送正文与附件。
 - **批量处理**　可组合搜索、仅看未读和跨页全选，再一次标为已读。
-- **导出与打印**　0.1.5 新增 [EML 导出和 PDF 打印](#导出-eml-与打印-pdf)，也可以独立打印本地 EML 文件。
+- **导出与打印**　支持 [EML 导出和 PDF 打印](#导出-eml-与打印-pdf)，也可以独立打印本地 EML 文件。
 - **后台运行**　Qt 6 窗口与收信服务分离，可选登录自启。关闭窗口后仍能在托盘查看未读数。
 - **本地存储**　凭据交给系统密钥环，邮件缓存保存在本地 SQLite 数据库。正文以纯文本显示，不加载远程图片。
 
-Aeolian is a lightweight Qt 6 mail client for Linux with IMAP, POP3, SMTP, a unified inbox, background sync and desktop notifications. The interface is currently in Simplified Chinese.
+Aeolian is a lightweight Qt 6 mail client for Linux with IMAP, POP3, SMTP, a unified inbox, background sync and desktop notifications. Batched IMAP fetches and POP3 pipelining on compatible servers reduce network round trips. The interface is currently in Simplified Chinese.
 
 ## 开始使用
 
-从 [GitHub Releases](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4) 下载预编译包，选择一种方式[安装并启动](#安装和桌面集成)。也可[从源码构建](#从源码构建)，然后运行 `./build/aeolian`。
+从 [GitHub Releases](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.6) 下载预编译包，选择一种方式[安装并启动](#安装和桌面集成)。也可[从源码构建](#从源码构建)，然后运行 `./build/aeolian`。
 
-| 适用环境 | 下载 0.1.4 |
+| 适用环境 | 下载 0.1.6 |
 | --- | --- |
-| Debian 13 amd64（推荐） | [DEB 安装包](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.4/aeolian_0.1.4_amd64.deb) |
-| 兼容 Debian 13 的 x86_64 Linux 桌面 | [AppImage](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.4/Aeolian-0.1.4-x86_64.AppImage) |
+| Debian 13 amd64（推荐） | [DEB 安装包](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.6/aeolian_0.1.6_amd64.deb) |
+| 兼容 Debian 13 的 x86_64 Linux 桌面 | [AppImage](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.6/Aeolian-0.1.6-x86_64.AppImage) |
 
-[SHA-256 校验文件](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.4/SHA256SUMS) · [更新记录](CHANGELOG.md)
+[SHA-256 校验文件](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.6/SHA256SUMS) · [更新记录](CHANGELOG.md)
 
 DEB 和 AppImage 共享本地数据。切换安装方式前，请先从托盘选择「退出并停止收信」。
 
@@ -46,14 +47,14 @@ DEB 和 AppImage 共享本地数据。切换安装方式前，请先从托盘选
 **DEB**　在桌面软件安装程序里打开安装包，或在包所在目录执行以下命令。安装后可从应用菜单搜索「风铃邮件」或 Aeolian 启动。卸载程序可运行 `sudo apt remove aeolian`，用户邮件和配置会保留。
 
 ```sh
-sudo apt install ./aeolian_0.1.4_amd64.deb
+sudo apt install ./aeolian_0.1.6_amd64.deb
 ```
 
-**AppImage**　在兼容 Debian 13 的 x86_64 桌面上使用。包含 Qt 6、Python 3.13 和密钥环接口，仍需系统提供兼容的 glibc、图形环境、TLS 库、CA 证书、会话 D-Bus 和 Secret Service。首次直接启动时会建立当前用户的菜单和图标，程序副本放在 `~/.local/opt/aeolian/Aeolian.AppImage`。已找到系统级桌面入口时跳过自动集成。只想试用时用 `AEOLIAN_NO_INTEGRATION=1 ./Aeolian-0.1.4-x86_64.AppImage`。
+**AppImage**　在兼容 Debian 13 的 x86_64 桌面上使用。包含 Qt 6、Python 3.13 和密钥环接口，仍需系统提供兼容的 glibc、图形环境、TLS 库、CA 证书、会话 D-Bus 和 Secret Service。首次直接启动时会建立当前用户的菜单和图标，程序副本放在 `~/.local/opt/aeolian/Aeolian.AppImage`。已找到系统级桌面入口时跳过自动集成。只想试用时用 `AEOLIAN_NO_INTEGRATION=1 ./Aeolian-0.1.6-x86_64.AppImage`。
 
 ```sh
-chmod +x ./Aeolian-0.1.4-x86_64.AppImage
-./Aeolian-0.1.4-x86_64.AppImage
+chmod +x ./Aeolian-0.1.6-x86_64.AppImage
+./Aeolian-0.1.6-x86_64.AppImage
 ```
 
 可用 `--install` 单独安装 AppImage 菜单入口，或用 `--uninstall` 移除受管副本、入口及对应图标。切换到 DEB 前请先移除用户级 AppImage 入口。遇到 FUSE 挂载限制时在文件名后加 `--appimage-extract-and-run`，放在其他参数之前。此模式也可用于安装和卸载。普通目录版需将 `aeolian` 与 `worker/` 文件夹放在一起。
@@ -70,8 +71,6 @@ chmod +x ./Aeolian-0.1.4-x86_64.AppImage
 
 ## 导出 EML 与打印 PDF
 
-以下功能从 0.1.5 开始提供。
-
 | 操作 | 快捷键 | 使用方法 |
 | --- | --- | --- |
 | 导出 EML | Ctrl+Shift+S | 打开邮件，点「导出 EML」，选择保存位置。 |
@@ -86,7 +85,7 @@ chmod +x ./Aeolian-0.1.4-x86_64.AppImage
 
 **邮件来源**　收件箱中的邮件通过 IMAP 或 POP3 重新取得原件，保留原始邮件头和附件。草稿与已发送邮件从本机内容重建，需要原附件仍可用。旧版记录缺少附件内容摘要，只能核对大小与修改时间，请确认附件内容。无法取得原件或重建附件时，若有可用的缓存正文，可以确认改用纯文本副本。副本不含原始邮件头和附件，超长正文可能已截断。
 
-从 0.1.6 起，可在「排版间距」选择紧凑、标准或宽松预设，也可手动调整行距、段间距和页边距。标准和宽松保留邮件中的连续空行。开启「压缩空行」会把连续空行合为一个小间隙，适合节省纸张。
+在「排版间距」可以选择紧凑、标准或宽松预设，也可手动调整行距、段间距和页边距。标准和宽松保留邮件中的连续空行。开启「压缩空行」会把连续空行合为一个小间隙，适合节省纸张。
 
 EML 和 PDF 可能含个人信息。分享前请核对收发件人、引用内容和附件。
 
