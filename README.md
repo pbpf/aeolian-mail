@@ -3,7 +3,7 @@
 
 轻量的 Linux 桌面邮件客户端。把多个邮箱放进同一个收件箱，关掉窗口后仍可收信，通过系统托盘和桌面通知处理新邮件。
 
-**[下载最新版本 0.1.9](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.9)** · Debian 13 amd64 / KDE Plasma · [从源码构建](#从源码构建) · [参与开发](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
+**[下载最新版本 0.1.12](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.12)** · Debian 13 amd64 / KDE Plasma · [从源码构建](#从源码构建) · [参与开发](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
 
 ![收件箱中的虚构示例邮件，左侧切换邮箱文件夹，中间筛选未读，右侧阅读正文和保存附件](docs/inbox.png)
 
@@ -18,14 +18,14 @@ Aeolian is a lightweight Qt 6 mail client for Linux with IMAP, POP3, SMTP, a uni
 
 ## 开始使用
 
-从 [GitHub Releases](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.9) 下载预编译包，选择一种方式[安装并启动](#安装和桌面集成)。也可[从源码构建](#从源码构建)，然后运行 `./build/aeolian`。
+从 [GitHub Releases](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.12) 下载预编译包，选择一种方式[安装并启动](#安装和桌面集成)。也可[从源码构建](#从源码构建)，然后运行 `./build/aeolian`。
 
-| 适用环境 | 下载 0.1.9 |
+| 适用环境 | 下载 0.1.12 |
 | --- | --- |
-| Debian 13 amd64（推荐） | [DEB 安装包](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.9/aeolian_0.1.9_amd64.deb) |
-| 兼容 Debian 13 的 x86_64 Linux 桌面 | [AppImage](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.9/Aeolian-0.1.9-x86_64.AppImage) |
+| Debian 13 amd64（推荐） | [DEB 安装包](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.12/aeolian_0.1.12_amd64.deb) |
+| 兼容 Debian 13 的 x86_64 Linux 桌面 | [AppImage](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.12/Aeolian-0.1.12-x86_64.AppImage) |
 
-[SHA-256 校验文件](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.9/SHA256SUMS) · [更新记录](CHANGELOG.md)
+[SHA-256 校验文件](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.12/SHA256SUMS) · [更新记录](CHANGELOG.md)
 
 DEB 和 AppImage 共享本地数据。切换安装方式前，请先从托盘选择「退出并停止收信」。
 
@@ -47,14 +47,14 @@ DEB 和 AppImage 共享本地数据。切换安装方式前，请先从托盘选
 **DEB**　在桌面软件安装程序里打开安装包，或在包所在目录执行以下命令。安装后可从应用菜单搜索「风铃邮件」或 Aeolian 启动。卸载程序可运行 `sudo apt remove aeolian`，用户邮件和配置会保留。
 
 ```sh
-sudo apt install ./aeolian_0.1.9_amd64.deb
+sudo apt install ./aeolian_0.1.12_amd64.deb
 ```
 
-**AppImage**　在兼容 Debian 13 的 x86_64 桌面上使用。包含 Qt 6、Python 3.13 和密钥环接口，仍需系统提供兼容的 glibc、图形环境、TLS 库、CA 证书、会话 D-Bus 和 Secret Service。首次直接启动时会建立当前用户的菜单和图标，程序副本放在 `~/.local/opt/aeolian/Aeolian.AppImage`。已找到系统级桌面入口时跳过自动集成。只想试用时用 `AEOLIAN_NO_INTEGRATION=1 ./Aeolian-0.1.9-x86_64.AppImage`。
+**AppImage**　在兼容 Debian 13 的 x86_64 桌面上使用。包含 Qt 6、Python 3.13 和密钥环接口，仍需系统提供兼容的 glibc、图形环境、TLS 库、CA 证书、会话 D-Bus 和 Secret Service。首次直接启动时会建立当前用户的菜单和图标，程序副本放在 `~/.local/opt/aeolian/Aeolian.AppImage`。已找到系统级桌面入口时跳过自动集成。只想试用时用 `AEOLIAN_NO_INTEGRATION=1 ./Aeolian-0.1.12-x86_64.AppImage`。
 
 ```sh
-chmod +x ./Aeolian-0.1.9-x86_64.AppImage
-./Aeolian-0.1.9-x86_64.AppImage
+chmod +x ./Aeolian-0.1.12-x86_64.AppImage
+./Aeolian-0.1.12-x86_64.AppImage
 ```
 
 可用 `--install` 单独安装 AppImage 菜单入口，或用 `--uninstall` 移除受管副本、入口及对应图标。切换到 DEB 前请先移除用户级 AppImage 入口。遇到 FUSE 挂载限制时在文件名后加 `--appimage-extract-and-run`，放在其他参数之前。此模式也可用于安装和卸载。普通目录版需将 `aeolian` 与 `worker/` 文件夹放在一起。
@@ -159,7 +159,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ./build/aeolian
-./packaging/build-deb.sh build aeolian_0.1.8_amd64.deb
+./packaging/build-deb.sh build aeolian_0.1.12_amd64.deb
 ```
 
 测试使用临时数据库、离线邮件样本、隔离套接字、临时证书、独立 D-Bus 会话和临时密钥环。系统无 GNOME Keyring 时会跳过可选的密钥环集成测试。请使用 CTest 运行，避免在日常桌面的会话总线上直接执行桌面测试。
@@ -169,8 +169,8 @@ ctest --test-dir build --output-on-failure
 在 Debian 13 amd64 的上述构建环境中另装 `patchelf`、`squashfs-tools`。从 [AppImage 官方 type2-runtime 发行页](https://github.com/AppImage/type2-runtime/releases/tag/continuous) 取得 `runtime-x86_64`。脚本离线打包并校验运行时 SHA-256，本版使用提交 `fedfad51acc2860b2916a1eef32ba4a500ff31ef` 的产物。若滚动发行已更新，请先核实新版来源和摘要再更新脚本中的校验值。
 
 ```sh
-./packaging/build-appimage.py build /path/to/runtime-x86_64 Aeolian-0.1.8-x86_64.AppImage
-./tests/check-appimage.sh ./Aeolian-0.1.8-x86_64.AppImage
+./packaging/build-appimage.py build /path/to/runtime-x86_64 Aeolian-0.1.12-x86_64.AppImage
+./tests/check-appimage.sh ./Aeolian-0.1.12-x86_64.AppImage
 ```
 
 集成测试在临时用户目录、独立会话总线中验证菜单安装、启动、后台进程与卸载。分发二进制包前请核对[第三方组件与源码说明](THIRD_PARTY.md)。
