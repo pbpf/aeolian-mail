@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 Aeolian contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Desktop Entry]
+Type=Application
+Name=Aeolian
+Name[zh_CN]=风铃邮件
+GenericName=Email Client
+GenericName[zh_CN]=邮件客户端
+Comment=Send and receive mail with IMAP, POP3 and SMTP
+Comment[zh_CN]=收发 IMAP 和 POP3 邮件
+Exec=aeolian
+Icon=org.aeolian.Mail
+Terminal=false
+Categories=Network;Email;Qt;
+Keywords=Mail;IMAP;POP3;SMTP;Aeolian;
+Keywords[zh_CN]=风铃;邮件;邮箱;IMAP;POP3;SMTP;Aeolian;
+StartupNotify=true
+StartupWMClass=aeolian

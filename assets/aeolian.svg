@@ -1,0 +1,17 @@
+<!-- SPDX-FileCopyrightText: 2026 Aeolian contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
+  <title>风铃邮件 · Aeolian</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.8" y2="1">
+      <stop stop-color="#408aff"/>
+      <stop offset="1" stop-color="#204dde"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#sky)"/>
+  <path d="M32 8v6" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+  <path d="M32 36v6l-3 6" stroke="#bdf5ff" stroke-width="3" stroke-linecap="round"/>
+  <path d="M27 44l8 3-4 11-8-3z" fill="#9cf6ea"/>
+  <path d="M12 34l2-7c1-9 8-15 18-15s17 6 18 15l2 7c1 3-1 5-4 5H16c-3 0-5-2-4-5Z" fill="#fff"/>
+  <path d="m15 23 15 10q2 1.5 4 0l15-10" fill="none" stroke="#2664e7" stroke-width="3.6" stroke-linecap="round"/>
+</svg>

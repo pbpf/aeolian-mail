@@ -1,0 +1,61 @@
+# SPDX-FileCopyrightText: 2026 Aeolian contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# CMake, Qt Creator and local builds
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+/dist/
+/CMakeCache.txt
+/CMakeFiles/
+/CTestTestfile.cmake
+/Testing/
+/cmake_install.cmake
+/install_manifest.txt
+/Makefile
+/build.ninja
+/.ninja_*
+/compile_commands.json
+/CMakeUserPresets.json
+/aeolian
+/aeolian_ui_test
+/*_autogen/
+/.qt/
+/aeolian.service
+*.deb
+*.o
+*.user
+*.user.*
+.cache/
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Private mail, local credentials and test artifacts
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.eml
+*.mbox
+*.msg
+Maildir/
+*.log
+
+# Local AppImage output
+*.AppImage
+*.AppDir/

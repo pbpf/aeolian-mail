@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: 建议功能
+description: 描述使用场景和希望改进的体验
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请用虚构的邮箱和邮件举例。请勿公开密码、授权码、令牌、个人信息、真实邮件或附件。
+        涉及安全漏洞请参阅[安全报告指南](https://github.com/pbpf/aeolian-mail/blob/main/SECURITY.md)。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 想解决什么问题
+      description: 你通常怎样处理这项任务，在哪一步遇到不便？
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 希望风铃邮件如何改进
+      description: 可以举例说明希望怎样操作，以及完成后能看到什么结果。

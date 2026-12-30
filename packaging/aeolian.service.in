@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Aeolian contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=Aeolian mail sync and notifications
+After=graphical-session-pre.target
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.aeolian.Mail
+ExecStart="@CMAKE_INSTALL_FULL_BINDIR@/aeolian" --service
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=10
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=graphical-session.target

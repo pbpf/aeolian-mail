@@ -1,0 +1,52 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Aeolian
+Source: https://github.com/pbpf/aeolian-mail
+
+Files: *
+Copyright: 2026 Aeolian contributors
+License: GPL-3+
+Comment:
+ This includes source code, examples, packaging, tests, repository
+ templates, the application icon and raster versions of that icon.
+
+Files: README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md BRANDING.md
+ THIRD_PARTY.md docs/inbox.png
+Copyright: 2026 Aeolian contributors
+License: CC-BY-SA-4.0
+Comment:
+ The documentation text and example screenshot are licensed under
+ CC BY-SA 4.0. Code examples in the documentation use GPL-3+.
+ Attribution may be given as "Aeolian contributors" with a link to
+ https://github.com/pbpf/aeolian-mail and a note of any changes.
+
+Files: LICENSE
+Copyright: 2007 Free Software Foundation, Inc.
+License: GPL-license-text
+ Everyone is permitted to copy and distribute verbatim copies
+ of this license document, but changing it is not allowed.
+
+Files: LICENSES/CC-BY-SA-4.0.txt
+Copyright: Creative Commons
+License: CC0-1.0
+ Creative Commons dedicates the text of its public licenses to the
+ public domain under CC0. See https://creativecommons.org/policies/
+ and https://creativecommons.org/publicdomain/zero/1.0/
+
+License: GPL-3+
+ Aeolian is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ Aeolian is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ GNU General Public License for more details.
+ .
+ The full text is in LICENSE. On Debian systems the full license
+ can also be found in /usr/share/common-licenses/GPL-3.
+
+License: CC-BY-SA-4.0
+ Creative Commons Attribution-ShareAlike 4.0 International.
+ The full text is in LICENSES/CC-BY-SA-4.0.txt and at
+ https://creativecommons.org/licenses/by-sa/4.0/legalcode

@@ -1,0 +1,30 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Aeolian contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+# Derive every path on each invocation. The previous mount may be gone.
+APPDIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+export APPDIR
+export AEOLIAN_APPIMAGE="${APPIMAGE:-}"
+export GI_TYPELIB_PATH="$APPDIR/usr/lib/girepository-1.0"
+unset QT_PLUGIN_PATH QT_QPA_PLATFORM_PLUGIN_PATH
+# Reuse extraction mode for a detached service when FUSE is unavailable.
+if [ -n "$AEOLIAN_APPIMAGE" ] && [ -w "$APPDIR" ]; then
+    export APPIMAGE_EXTRACT_AND_RUN=1
+fi
+integrate() {
+    "$APPDIR/usr/bin/python3" -I -B "$APPDIR/usr/share/aeolian/integrate.py" "$1"
+}
+case "${1:-}" in
+    --install|--uninstall)
+        integrate "$1"
+        exit ;;
+    "")
+        if [ -n "$AEOLIAN_APPIMAGE" ] && [ "$AEOLIAN_APPIMAGE" != "$HOME/.local/opt/aeolian/Aeolian.AppImage" ] &&
+           [ "${AEOLIAN_NO_INTEGRATION:-}" != 1 ]; then
+            if installed=$(integrate --auto) && [ -x "$installed" ]; then
+                export AEOLIAN_APPIMAGE="$installed"
+            fi
+        fi ;;
+esac
+exec "$APPDIR/usr/bin/aeolian" "$@"
