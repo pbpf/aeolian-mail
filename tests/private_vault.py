@@ -55,10 +55,22 @@ def check(home):
         assert lookup(current) is None and lookup(old) is None
         try:
             vault.read(aid)
-        except store.Problem:
-            print("Secret Service current and legacy credentials, precedence and removal: OK")
+        except store.Problem as issue:
+            assert str(issue) == vault.MISSING
         else:
             raise AssertionError("Secret still present")
+        vault.write(aid,"locked@example.test","incoming","outgoing")
+        names = "org.freedesktop.Secret.Service"
+        broker = dbus.Interface(bus.get_object("org.freedesktop.secrets","/org/freedesktop/secrets"), names)
+        collection = broker.ReadAlias("default")
+        broker.Lock(dbus.Array([collection], signature="o"))
+        try:
+            vault.read(aid)
+        except store.Problem as issue:
+            assert str(issue) == vault.LOCKED
+        else:
+            raise AssertionError("Automatic read accessed a locked item")
+        print("Secret Service current and legacy credentials, removal and locked collection: OK")
     finally:
         p.terminate()
         p.wait(4)

@@ -220,7 +220,8 @@ def run(temp):
     shutil.copy2(exe,temp/"aeolian")
     shutil.copytree(exe.parent/"worker",temp/"worker")
     # Isolate both credentials and network. Protocol tests exercise the real transports.
-    (temp/"worker/vault.py").write_text('def read(aid):return "fake","fake"\n')
+    (temp/"worker/vault.py").write_text('def read(aid, *, interactive=False):return "fake","fake"\n'
+                                      'def unlock(aids, progress): pass\n')
     (temp/"worker/transport.py").write_text('''
 def receive(account, known, emit, limit, **kwargs):
     seq=len(known)+1

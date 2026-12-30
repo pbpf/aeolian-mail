@@ -46,10 +46,12 @@ private:
     QProcess watcher;
     QTimer debounce, batch, resume;
     QSet<QString> flagAccounts;
+    QSet<QString> manualSyncAccounts;
     QJsonObject settings, recent;
     QHash<uint,QString> notices;
     QString fallback, problem;
     int unread = 0, newCount = 0, accounts = 0;
     bool restarting = false, hint = false, legacyActive = false;
+    bool openingKeyring = false;
     unsigned refreshId = 0;
 };

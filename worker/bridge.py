@@ -16,9 +16,9 @@ import vault
 from store import Problem
 
 
-def credentials(db, aid):
+def credentials(db, aid, *, interactive=False):
     a = store.account(db, aid)
-    a["password"], a["smtpPassword"] = vault.read(aid)
+    a["password"], a["smtpPassword"] = vault.read(aid, interactive=interactive)
     return a
 
 
@@ -43,7 +43,7 @@ def specification(db, args):
     if old and old["smtpHost"] != cfg["smtpHost"] and not (pw if cfg["samePassword"] else smtp):
         raise Problem("发信服务器已更改，请重新输入发信密码。")
     if old and (not pw or (not cfg["samePassword"] and not smtp)):
-        a,b = vault.read(old["id"])
+        a,b = vault.read(old["id"], interactive=True)
         pw = pw or a
         smtp = smtp or (b if not old["samePassword"] else None)
     if cfg["samePassword"]:
@@ -64,7 +64,7 @@ def download(db, args):
         raise Problem("请将附件保存到邮件缓存目录以外。")
     if message["remoteId"]:
         import transport
-        data = transport.attachment(credentials(db, message["accountId"]), message["remoteId"], index)
+        data = transport.attachment(credentials(db, message["accountId"], interactive=True), message["remoteId"], index)
     else:
         source = Path(attachment["path"])
         if not source.is_file() or source.stat().st_size > 32 * 1024 * 1024:
@@ -107,7 +107,7 @@ def mail_output(db, op, args, progress):
         if not text_only and message["remoteId"]:
             if progress:
                 progress("正在读取邮箱凭据…")
-            account = credentials(db, message["accountId"])
+            account = credentials(db, message["accountId"], interactive=True)
             raw = transport.original_message(account, message["remoteId"], progress=progress)
             mode = "original"
         else:
@@ -135,6 +135,10 @@ def send_progress(text):
 def dispatch(db, op, args, progress=None):
     if op == "ensureService":
         startup.ensure_service()
+    elif op == "unlockForSync":
+        aid = args.get("accountId")
+        aids = [store.account(db, aid)["id"]] if aid else [account["id"] for account in store.accounts(db)]
+        vault.unlock(aids, progress)
     elif op == "state":
         result = store.state(db)
         result["settings"]["autostart"] = startup.enabled()
@@ -208,7 +212,7 @@ def dispatch(db, op, args, progress=None):
             import transport
             if progress:
                 progress("正在读取邮箱凭据…")
-            login = credentials(db, aid)
+            login = credentials(db, aid, interactive=True)
             if progress:
                 progress("正在准备邮件…")
             args["messageId"] = transport.send(login, args, progress=progress)

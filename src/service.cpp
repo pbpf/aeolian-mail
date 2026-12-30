@@ -105,9 +105,24 @@ void Service::runMonitor() {
     if (accounts>0 && !legacyActive) watcher.start();
 }
 void Service::Sync(QString aid) {
-    if (watcher.state()==QProcess::Running) {
-        watcher.write(QJsonDocument(QJsonObject{{"account",aid}}).toJson(QJsonDocument::Compact)+'\n');
-    } else Reload();
+    manualSyncAccounts.insert(aid);
+    if (openingKeyring) return;
+    openingKeyring = true;
+    // The background monitor never prompts at login. A manual sync can ask
+    // Secret Service to unlock once for all the matching accounts.
+    client.request("unlockForSync", {{"accountId",aid}}, this, [this,aid](QJsonObject result){
+        openingKeyring = false;
+        auto pending = std::exchange(manualSyncAccounts, {});
+        if (pending.contains(QString())) pending = {QString()};
+        if (const auto error = result["error"].toString(); !error.isEmpty())
+            emit StatusChanged(aid, error, true);
+        if (watcher.state() != QProcess::Running) {
+            Reload();
+            return;
+        }
+        for (const auto &id : std::as_const(pending))
+            watcher.write(QJsonDocument(QJsonObject{{"account",id}}).toJson(QJsonDocument::Compact)+'\n');
+    }, [this,aid](const QString &text) { emit StatusChanged(aid, text, false); });
 }
 void Service::FlagsChanged(QString aid) {
     if (aid.isEmpty()) return;
