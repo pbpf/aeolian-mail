@@ -3,7 +3,7 @@
 
 轻量的 Linux 桌面邮件客户端。把多个邮箱放进同一个收件箱，关掉窗口后仍可收信，通过系统托盘和桌面通知处理新邮件。
 
-**首个公开版本 0.1.4** · Debian 13 amd64 / KDE Plasma · [从源码构建](#从源码构建) · [参与开发](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
+**[首个公开版本 0.1.4](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4)** · Debian 13 amd64 / KDE Plasma · [从源码构建](#从源码构建) · [参与开发](CONTRIBUTING.md) · [安全报告](SECURITY.md) · [GPL-3.0-or-later](LICENSE)
 
 ![收件箱中的虚构示例邮件，左侧切换邮箱文件夹，中间筛选未读，右侧阅读正文和保存附件](docs/inbox.png)
 
@@ -16,9 +16,16 @@ Aeolian is a lightweight Qt 6 mail client for Linux with IMAP, POP3, SMTP, a uni
 
 ## 开始使用
 
-**从源码运行**　首次使用请先按[构建说明](#从源码构建)安装依赖，在仓库根目录完成构建。之后运行 `./build/aeolian`。公开仓库提供源码与打包脚本，以下安装示例使用本地构建的文件。
+从 [GitHub Releases](https://github.com/pbpf/aeolian-mail/releases/tag/v0.1.4) 下载预编译包，选择一种方式[安装并启动](#安装和桌面集成)。也可[从源码构建](#从源码构建)，然后运行 `./build/aeolian`。
 
-**使用发行包**　Debian 13 推荐使用 DEB。DEB 和 AppImage 共享本地数据。切换安装方式前，请先从托盘选择「退出并停止收信」。
+| 适用环境 | 下载 0.1.4 |
+| --- | --- |
+| Debian 13 amd64（推荐） | [DEB 安装包](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.4/aeolian_0.1.4_amd64.deb) |
+| 兼容 Debian 13 的 x86_64 Linux 桌面 | [AppImage](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.4/Aeolian-0.1.4-x86_64.AppImage) |
+
+[SHA-256 校验文件](https://github.com/pbpf/aeolian-mail/releases/download/v0.1.4/SHA256SUMS) · [更新记录](CHANGELOG.md)
+
+DEB 和 AppImage 共享本地数据。切换安装方式前，请先从托盘选择「退出并停止收信」。
 
 1. 选择「添加邮箱」，填写地址与发件人姓名，选择 IMAP 或 POP3。填写服务商提供的收发信服务器、端口、加密方式与用户名。
 2. 填入密码或应用专用授权码。如果收发信使用不同凭据，关闭「使用收信密码」。点「测试连接」并行检查收发信登录，测试不会发送邮件。按 Esc 或点「取消测试」可以中止测试并保留已填内容。

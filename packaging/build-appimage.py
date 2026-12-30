@@ -51,7 +51,8 @@ def bundle(root):
 
     copy("/usr/bin/python3.13", usr/"bin/python3")
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "test", "tests", "idlelib", "config-*",
-                                    "tkinter", "ensurepip", "turtledemo", "sitecustomize.py", "_gi_cairo*.so")
+                                    "tkinter", "_tkinter*.so", "ensurepip", "turtledemo", "sitecustomize.py",
+                                    "_gi_cairo*.so", "IBus.py")
     shutil.copytree("/usr/lib/python3.13", lib/"python3.13", ignore=ignore)
     shutil.copytree("/usr/lib/python3/dist-packages/gi", lib/"python3/dist-packages/gi", ignore=ignore)
     for name in ("GLib-2.0", "GObject-2.0", "GModule-2.0", "Gio-2.0", "GIRepository-2.0", "Secret-1"):
@@ -61,7 +62,8 @@ def bundle(root):
     native = [usr/"bin/aeolian", usr/"bin/python3", *(usr/"plugins").rglob("*.so"),
               *(lib/"python3/dist-packages/gi").glob("*.so")]
     packages = {"python3.13-minimal", "libpython3.13-minimal", "libpython3.13-stdlib",
-                "python3-gi", "gir1.2-secret-1", "gir1.2-glib-2.0", "qt6-translations-l10n"}
+                "python3-gi", "gir1.2-secret-1", "gir1.2-glib-2.0", "gir1.2-girepository-2.0",
+                "qt6-translations-l10n"}
     libraries = {"libsecret-1.so.0": LIB/"libsecret-1.so.0"}
     plugins_used = [qt/p.relative_to(usr/"plugins") for p in native if usr/"plugins" in p.parents]
     for binary in native:
@@ -116,6 +118,7 @@ def build(build_dir, runtime, output):
         copy(share/"icons/hicolor/256x256/apps"/(ID+".png"), root/(ID+".png"))
         (root/".DirIcon").symlink_to(ID+".png")
         run("desktop-file-validate", root/(ID+".desktop"))
+        shutil.copytree(HERE/"licenses", share/"doc/aeolian/AppImage-licenses")
         bundle(root)
         run(root/"AppRun", "--version", env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
         run(root/"usr/bin/python3", "-I", "-B", "-c",

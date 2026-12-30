@@ -19,6 +19,14 @@ Comment:
  Attribution may be given as "Aeolian contributors" with a link to
  https://github.com/pbpf/aeolian-mail and a note of any changes.
 
+Files: packaging/licenses/*
+Copyright: Retained in the original third-party notices in these files.
+License: AppImage-runtime-notices
+ These files reproduce the original notices and license terms of the
+ AppImage runtime and its dependencies, including libfuse, musl,
+ mimalloc, squashfuse, zlib and zstd. Their respective terms apply.
+ See THIRD_PARTY.md for the components and corresponding sources.
+
 Files: LICENSE
 Copyright: 2007 Free Software Foundation, Inc.
 License: GPL-license-text
